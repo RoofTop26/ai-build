@@ -1,0 +1,83 @@
+openapi: 3.0.3
+info:
+  title: Admin Auth API
+  version: 1.0.0
+  description: Contract for admin login, renewal, logout. Legacy path /admin/login retained; sign-in uses the admin username.
+paths:
+  /admin/login:
+    post:
+      summary: Sign in with username and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Signed in. Sets refresh cookie (HttpOnly, Secure, SameSite=Strict, Path=/admin).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { description: Validation error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '401': { description: Generic invalid credentials (same body for unknown username, wrong password, inactive), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429':
+          description: Temporarily locked
+          headers:
+            Retry-After: { schema: { type: integer }, description: Seconds until retry }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '503': { description: Dependency (e.g. Redis) unavailable - fail closed, no session issued, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /admin/refresh:
+    post:
+      summary: Rotate refresh token and issue a new access token
+      description: Requires refresh cookie and header X-Requested-With=admin-portal.
+      responses:
+        '200':
+          description: New access token; refresh cookie rotated
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } }
+        '401': { description: Missing, expired, revoked or reused refresh token (cookie cleared), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '503': { description: Dependency (e.g. Redis) unavailable - fail closed, no session issued, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /admin/logout:
+    post:
+      summary: End the current session
+      security: [ { bearerAuth: [] } ]
+      description: Revokes the session server-side and clears the refresh cookie. A session that is already revoked or expired yields 401; clients treat that as signed out and still clear local state.
+      responses:
+        '204': { description: Signed out }
+        '401': { description: Not authenticated, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /admin/me:
+    get:
+      summary: Current admin profile
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminProfile' } } } }
+        '401': { description: Missing/invalid/revoked token, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: Authenticated but not ADMIN, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 255, description: "maxLength to be confirmed against the legacy column (T007)" }
+        password: { type: string, minLength: 1, maxLength: 72, description: "At most 72 bytes in UTF-8 (BCrypt limit); longer input returns 400" }
+    AuthResponse:
+      type: object
+      required: [accessToken, expiresIn, admin]
+      properties:
+        accessToken: { type: string }
+        expiresIn: { type: integer, description: Seconds, example: 900 }
+        admin: { $ref: '#/components/schemas/AdminProfile' }
+    AdminProfile:
+      type: object
+      required: [id, username, role]
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        role: { type: string, enum: [ADMIN] }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
