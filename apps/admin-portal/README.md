@@ -1,33 +1,40 @@
-# vue
+# admin-portal
 
-This template should help get you started developing with Vue 3 in Vite.
+Vue 3 + Vuetify (Vuexy) admin portal. Every page except `/login` requires a signed-in admin. The API is
+`services/user-management`; see [`specs/001-admin-login/`](../../specs/001-admin-login/).
 
-## Recommended IDE Setup
+## Configuration
 
-[VSCode](https://code.visualstudio.com/) + [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
+| Variable | Notes |
+|---|---|
+| `VITE_API_BASE_URL` | Base URL of `user-management`, e.g. `http://localhost:8080`. Its `ADMIN_CORS_ORIGIN` must be this portal's origin |
 
-## Type Support for `.vue` Imports in TS
+Put it in `.env.local` (git-ignored).
 
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) to make the TypeScript language service aware of `.vue` types.
+## How sign-in works
 
-## Customize configuration
+- **Access token:** kept in memory only, never in `localStorage`. It is renewed silently about 60 s before it
+  expires.
+- **Refresh token:** an `HttpOnly` cookie the browser sends to `/admin/refresh`. Reloading the page restores the
+  session through it.
+- **Failed renewal:** retried once after ~500 ms (another tab may have just rotated the cookie), then the admin is sent to
+  `/login?expired=1`.
+- **Lockout:** after 5 failed sign-ins the form is disabled and counts down the lock period.
+- **Sign-out:** "Đăng xuất" in the user menu ends the session on the server. Other devices stay signed in.
 
-See [Vite Configuration Reference](https://vite.dev/config/).
+## Run
 
-## Project Setup
-
-```sh
+```bash
 pnpm install
-```
-
-### Compile and Hot-Reload for Development
-
-```sh
 pnpm dev
 ```
 
-### Type-Check, Compile and Minify for Production
+## Test
 
-```sh
-pnpm build
+```bash
+pnpm test        # Vitest (jsdom, mocked fetch)
+pnpm typecheck   # vue-tsc
+pnpm lint:check  # ESLint
 ```
+
+CI runs all three; a red check blocks merging.
