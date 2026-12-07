@@ -22,6 +22,9 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      # Fail closed fast: with Redis down, auth requests answer 503 within seconds instead of the 60 s default.
+      timeout: 2s
+      connect-timeout: 2s
 
 auth:
   jwt:

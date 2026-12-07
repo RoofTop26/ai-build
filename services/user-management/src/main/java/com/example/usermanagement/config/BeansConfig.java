@@ -23,4 +23,9 @@ public class BeansConfig {
     AuthProperties.Jwt jwtProperties(AuthProperties properties) {
         return properties.jwt();
     }
+
+    @Bean
+    AuthProperties.Lockout lockoutProperties(AuthProperties properties) {
+        return properties.lockout();
+    }
 }

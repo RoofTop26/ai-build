@@ -3,6 +3,7 @@ package com.example.usermanagement.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -72,5 +73,22 @@ class LoginFlowIT {
 
         assertThat(jdbc.queryForList("SELECT event_type FROM auth_audit_events", String.class))
                 .contains("LOGIN_FAILURE");
+    }
+
+    @Test
+    void fiveFailuresLockAnUnknownUsernameWithRetryAfter() throws Exception {
+        String body = "{\"username\":\"nobody-here\",\"password\":\"guess\"}";
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(post("/admin/login").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        mvc.perform(post("/admin/login").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.error").isString());
+
+        assertThat(jdbc.queryForList("SELECT event_type FROM auth_audit_events WHERE username = 'nobody-here'",
+                String.class)).contains("LOCKED");
     }
 }

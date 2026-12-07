@@ -1,9 +1,12 @@
 package com.example.usermanagement.error;
 
+import com.example.usermanagement.auth.AccountLockedException;
 import com.example.usermanagement.auth.InvalidCredentialsException;
 import com.example.usermanagement.auth.InvalidTokenException;
+import com.example.usermanagement.auth.ServiceUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -35,6 +38,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     ResponseEntity<ErrorResponse> invalidCredentials(InvalidCredentialsException e) {
         return body(HttpStatus.UNAUTHORIZED, InvalidCredentialsException.MESSAGE);
+    }
+
+    @ExceptionHandler(AccountLockedException.class)
+    ResponseEntity<ErrorResponse> locked(AccountLockedException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()))
+                .body(new ErrorResponse(e.getMessage()));
+    }
+
+    @ExceptionHandler(ServiceUnavailableException.class)
+    ResponseEntity<ErrorResponse> unavailable(ServiceUnavailableException e) {
+        log.warn("Auth dependency unavailable, failing closed");
+        return body(HttpStatus.SERVICE_UNAVAILABLE, ServiceUnavailableException.MESSAGE);
     }
 
     @ExceptionHandler(InvalidTokenException.class)

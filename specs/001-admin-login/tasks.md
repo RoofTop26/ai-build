@@ -108,14 +108,14 @@ description: "Task list for Admin Portal Login"
 **Independent Test**: quickstart scenario 2.
 
 ### Tests first
-- [ ] T037 [P] [US2] Write failing unit/Testcontainers-Redis tests for `LoginAttemptService`: atomic increment (concurrent requests cannot exceed the limit), lock at 5, lock TTL 15 min, reset on success and after TTL, keys `admin-login:fail:<username>` / `admin-login:lock:<username>` (normalized), unknown usernames counted, Redis error ⇒ fail closed in `BT/unit/LoginAttemptServiceTest.java`
-- [ ] T038 [P] [US2] Write failing MockMvc tests: locked → 429 + `Retry-After` even with correct password; identical behavior for unknown username; Redis down → 503 and no session in `BT/web/LoginLockoutTest.java`
-- [ ] T039 [P] [US2] Write failing Vitest tests: 429 shows Vietnamese lock message with retry time and disables submit until it elapses in `FE/tests/pages/login-lockout.spec.ts`
+- [X] T037 [P] [US2] Write failing unit/Testcontainers-Redis tests for `LoginAttemptService`: atomic increment (concurrent requests cannot exceed the limit), lock at 5, lock TTL 15 min, reset on success and after TTL, keys `admin-login:fail:<username>` / `admin-login:lock:<username>` (normalized), unknown usernames counted, Redis error ⇒ fail closed in `BT/unit/LoginAttemptServiceTest.java`
+- [X] T038 [P] [US2] Write failing MockMvc tests: locked → 429 + `Retry-After` even with correct password; identical behavior for unknown username; Redis down → 503 and no session in `BT/web/LoginLockoutTest.java`
+- [X] T039 [P] [US2] Write failing Vitest tests: 429 shows Vietnamese lock message with retry time and disables submit until it elapses in `FE/tests/pages/login-lockout.spec.ts`
 
 ### Implementation
-- [ ] T040 [US2] Implement `LoginAttemptService` (Redis `INCR`+`EXPIRE` via Lua/script, lock key, `Retry-After` calculation) in `BE/auth/LoginAttemptService.java` (T037 must pass)
-- [ ] T041 [US2] Integrate lockout check/record into `AuthService.login`, add `AccountLockedException` → 429 and `ServiceUnavailable` → 503 mapping, write `LOCKED` audit event in `BE/auth/AuthService.java`, `BE/error/GlobalExceptionHandler.java` (T038 must pass)
-- [ ] T042 [P] [US2] Implement locked state UI in `FE/src/pages/login.vue` and `FE/src/stores/auth.ts` (T039 must pass)
+- [X] T040 [US2] Implement `LoginAttemptService` (Redis `INCR`+`EXPIRE` via Lua/script, lock key, `Retry-After` calculation) in `BE/auth/LoginAttemptService.java` (T037 must pass)
+- [X] T041 [US2] Integrate lockout check/record into `AuthService.login`, add `AccountLockedException` → 429 and `ServiceUnavailable` → 503 mapping, write `LOCKED` audit event in `BE/auth/AuthService.java`, `BE/error/GlobalExceptionHandler.java` (T038 must pass)
+- [X] T042 [P] [US2] Implement locked state UI in `FE/src/pages/login.vue` and `FE/src/stores/auth.ts` (T039 must pass)
 
 **Checkpoint**: Brute force is throttled
 
