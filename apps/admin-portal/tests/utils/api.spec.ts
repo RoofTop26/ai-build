@@ -166,3 +166,20 @@ describe('refreshSession', () => {
     expect(useAuthStore().status).toBe('anonymous')
   })
 })
+
+describe('apiFetch on 403', () => {
+  it('clears the session, notifies the forbidden handler and rethrows', async () => {
+    const { setForbiddenHandler } = await import('@/utils/api')
+    const onForbidden = vi.fn()
+
+    setForbiddenHandler(onForbidden)
+    useAuthStore().setSession(authResponse('tok'))
+    handler = () => json(403, { error: 'Bạn không có quyền truy cập' })
+
+    await expect(apiFetch('/admin/me')).rejects.toMatchObject({ status: 403 })
+
+    expect(onForbidden).toHaveBeenCalledTimes(1)
+    expect(useAuthStore().status).toBe('anonymous')
+    expect(refreshCalls()).toHaveLength(0)
+  })
+})

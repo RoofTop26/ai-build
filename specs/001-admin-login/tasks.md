@@ -65,18 +65,18 @@ description: "Task list for Admin Portal Login"
 **Independent Test**: quickstart scenario 1.
 
 ### Tests first
-- [ ] T022 [P] [US1] Write failing MockMvc contract tests for `POST /admin/login` per `contracts/admin-auth.openapi.yaml`: 200 body + refresh cookie flags (HttpOnly, Secure, SameSite=Strict, Path=/admin); 400 on blank username/password and on a password over 72 bytes (UTF-8, e.g. multi-byte Vietnamese text) — never 500; response never contains the password hash in `BT/web/AdminLoginControllerTest.java`
-- [ ] T023 [P] [US1] Write failing unit tests for `AuthService.login`: success; unknown username, wrong password and `admins.active=false` all throw the identical `InvalidCredentials`; unknown username still performs a dummy BCrypt check; username matched on `LOWER(TRIM(username))`; a >72-byte password never reaches the encoder; audit events written in `BT/unit/AuthServiceLoginTest.java`
-- [ ] T024 [P] [US1] Write failing Testcontainers integration test: bootstrap admin → login → `GET /admin/me` returns profile in `BT/integration/LoginFlowIT.java`
-- [ ] T025 [P] [US1] Write failing Vitest tests for the login page: field validation (empty username, empty password), all labels/messages in Vietnamese (FR-017), generic error message displayed, submit disabled while the request is pending so a double-click sends one request (FR-002), success redirects to dashboard (`index.vue`) or `?to=` in `FE/tests/pages/login.spec.ts`
-- [ ] T026 [P] [US1] Write failing Vitest tests for auth store `login()` (sets user/token/status, error mapping 401/429/503) in `FE/tests/stores/auth.spec.ts`
+- [X] T022 [P] [US1] Write failing MockMvc contract tests for `POST /admin/login` per `contracts/admin-auth.openapi.yaml`: 200 body + refresh cookie flags (HttpOnly, Secure, SameSite=Strict, Path=/admin); 400 on blank username/password and on a password over 72 bytes (UTF-8, e.g. multi-byte Vietnamese text) — never 500; response never contains the password hash in `BT/web/AdminLoginControllerTest.java`
+- [X] T023 [P] [US1] Write failing unit tests for `AuthService.login`: success; unknown username, wrong password and `admins.active=false` all throw the identical `InvalidCredentials`; unknown username still performs a dummy BCrypt check; username matched on `LOWER(TRIM(username))`; a >72-byte password never reaches the encoder; audit events written in `BT/unit/AuthServiceLoginTest.java`
+- [X] T024 [P] [US1] Write failing Testcontainers integration test: bootstrap admin → login → `GET /admin/me` returns profile in `BT/integration/LoginFlowIT.java`
+- [X] T025 [P] [US1] Write failing Vitest tests for the login page: field validation (empty username, empty password), all labels/messages in Vietnamese (FR-017), generic error message displayed, submit disabled while the request is pending so a double-click sends one request (FR-002), success redirects to dashboard (`index.vue`) or `?to=` in `FE/tests/pages/login.spec.ts`
+- [X] T026 [P] [US1] Write failing Vitest tests for auth store `login()` (sets user/token/status, error mapping 401/429/503) in `FE/tests/stores/auth.spec.ts`
 
 ### Implementation
-- [ ] T027 [US1] Implement `AuthService.login` (equalized timing, generic failure) and `AdminUserDetailsService` in `BE/auth/AuthService.java`, `BE/admin/AdminUserDetailsService.java` (T023 must pass)
-- [ ] T028 [US1] Implement `AdminAuthController` `POST /admin/login` and `GET /admin/me`, DTOs (`LoginRequest`, `AuthResponse`, `AdminProfile` — no entities exposed), refresh cookie writer in `BE/auth/AdminAuthController.java`, `BE/auth/dto/` (T022, T024 must pass; needs the filter from T034 for `/admin/me`, see Dependencies)
-- [ ] T029 [P] [US1] Adapt Vuexy login page from `reference/vuexy-full/src/pages/login.vue` into `FE/src/pages/login.vue` (username + password, Vietnamese texts, generic error alert, disabled-while-pending submit, Vuexy styling/illustration, responsive) (T025 must pass)
-- [ ] T030 [US1] Implement auth store `login()` calling `/admin/login` in `FE/src/stores/auth.ts` (T026 must pass)
-- [ ] T031 [US1] Make `FE/src/pages/index.vue` the dashboard landing page and set the default redirect after login in `FE/src/plugins/1.router/index.ts`
+- [X] T027 [US1] Implement `AuthService.login` (equalized timing, generic failure) and `AdminUserDetailsService` in `BE/auth/AuthService.java`, `BE/admin/AdminUserDetailsService.java` (T023 must pass)
+- [X] T028 [US1] Implement `AdminAuthController` `POST /admin/login` and `GET /admin/me`, DTOs (`LoginRequest`, `AuthResponse`, `AdminProfile` — no entities exposed), refresh cookie writer in `BE/auth/AdminAuthController.java`, `BE/auth/dto/` (T022, T024 must pass; needs the filter from T034 for `/admin/me`, see Dependencies)
+- [X] T029 [P] [US1] Adapt Vuexy login page from `reference/vuexy-full/src/pages/login.vue` into `FE/src/pages/login.vue` (username + password, Vietnamese texts, generic error alert, disabled-while-pending submit, Vuexy styling/illustration, responsive) (T025 must pass)
+- [X] T030 [US1] Implement auth store `login()` calling `/admin/login` in `FE/src/stores/auth.ts` (T026 must pass)
+- [X] T031 [US1] Make `FE/src/pages/index.vue` the dashboard landing page and set the default redirect after login in `FE/src/plugins/1.router/index.ts`
 
 **Checkpoint**: Admin can sign in end-to-end (MVP)
 
@@ -89,13 +89,13 @@ description: "Task list for Admin Portal Login"
 **Independent Test**: quickstart scenario 5.
 
 ### Tests first
-- [ ] T032 [P] [US5] Write failing MockMvc security tests: no token → 401; malformed/expired token → 401; refresh token or wrong `typ` used as bearer → 401; valid non-ADMIN role → 403; ADMIN → 200; `/admin/login` and `/admin/refresh` public; no other public admin endpoint (including admin creation) in `BT/web/SecurityRulesTest.java`
-- [ ] T033 [P] [US5] Write failing Vitest tests for route guard: signed-out → `/login?to=<path>`; silent refresh attempted once before redirect; non-admin denied; admin on `/login` → dashboard; `/login` is public in `FE/tests/plugins/guards.spec.ts`
+- [X] T032 [P] [US5] Write failing MockMvc security tests: no token → 401; malformed/expired token → 401; refresh token or wrong `typ` used as bearer → 401; valid non-ADMIN role → 403; ADMIN → 200; `/admin/login` and `/admin/refresh` public; no other public admin endpoint (including admin creation) in `BT/web/SecurityRulesTest.java`
+- [X] T033 [P] [US5] Write failing Vitest tests for route guard: signed-out → `/login?to=<path>`; silent refresh attempted once before redirect; non-admin denied; admin on `/login` → dashboard; `/login` is public in `FE/tests/plugins/guards.spec.ts`
 
 ### Implementation
-- [ ] T034 [US5] Implement `JwtAuthenticationFilter` (bearer → `Authentication`, `typ=access` only) and stateless `SecurityConfig` (`/admin/login`, `/admin/refresh` permitAll; `/admin/**` requires `hasRole('ADMIN')`; JSON 401/403 handlers; CORS from `ADMIN_CORS_ORIGIN` with `allowCredentials(true)`, no wildcard origin) in `BE/auth/JwtAuthenticationFilter.java`, `BE/config/SecurityConfig.java` (T032 must pass)
-- [ ] T035 [US5] Implement global `beforeEach` guard with `meta.public`, `?to=` redirect, role check, silent-refresh-before-redirect in `FE/src/plugins/1.router/guards.ts` and register it in `FE/src/plugins/1.router/index.ts` (T033 must pass)
-- [ ] T036 [P] [US5] Add "access denied" handling (403 → notice/redirect) in `FE/src/utils/api.ts` and `FE/src/pages/[...error].vue`
+- [X] T034 [US5] Implement `JwtAuthenticationFilter` (bearer → `Authentication`, `typ=access` only) and stateless `SecurityConfig` (`/admin/login`, `/admin/refresh` permitAll; `/admin/**` requires `hasRole('ADMIN')`; JSON 401/403 handlers; CORS from `ADMIN_CORS_ORIGIN` with `allowCredentials(true)`, no wildcard origin) in `BE/auth/JwtAuthenticationFilter.java`, `BE/config/SecurityConfig.java` (T032 must pass)
+- [X] T035 [US5] Implement global `beforeEach` guard with `meta.public`, `?to=` redirect, role check, silent-refresh-before-redirect in `FE/src/plugins/1.router/guards.ts` and register it in `FE/src/plugins/1.router/index.ts` (T033 must pass)
+- [X] T036 [P] [US5] Add "access denied" handling (403 → notice/redirect) in `FE/src/utils/api.ts` and `FE/src/pages/[...error].vue`
 
 **Checkpoint**: Only signed-in admins reach admin pages/data
 

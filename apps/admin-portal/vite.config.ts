@@ -97,6 +97,14 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 5000,
   },
+  server: {
+    // Dev only: forward API calls to the user-management service so the refresh cookie stays same-origin.
+    proxy: {
+      '/admin': {
+        target: process.env.VITE_DEV_API_TARGET || 'http://localhost:8080',
+      },
+    },
+  },
   optimizeDeps: {
     exclude: ['vuetify'],
     entries: [

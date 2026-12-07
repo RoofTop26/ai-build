@@ -10,6 +10,13 @@ function baseURL(): string {
   return import.meta.env.VITE_API_BASE_URL || ''
 }
 
+let forbiddenHandler: (() => void) | null = null
+
+/** Called after a 403 has cleared the session (the router registers a redirect to /login). */
+export function setForbiddenHandler(handler: (() => void) | null) {
+  forbiddenHandler = handler
+}
+
 let inFlightRefresh: Promise<boolean> | null = null
 
 /**
@@ -56,6 +63,7 @@ function isAuthEndpoint(url: string) {
 /**
  * Typed API client: base URL from VITE_API_BASE_URL, cookies sent (credentials: 'include'),
  * bearer token from the auth store, and on 401 a single shared refresh followed by one retry.
+ * A 403 clears the session and calls the forbidden handler.
  */
 export async function apiFetch<T>(url: string, options: FetchOptions<'json'> = {}): Promise<T> {
   const store = useAuthStore()
@@ -75,6 +83,10 @@ export async function apiFetch<T>(url: string, options: FetchOptions<'json'> = {
   catch (error) {
     if (error instanceof FetchError && error.status === 401 && !isAuthEndpoint(url) && await refreshSession())
       return await send()
+    if (error instanceof FetchError && error.status === 403) {
+      store.clearSession()
+      forbiddenHandler?.()
+    }
 
     throw error
   }

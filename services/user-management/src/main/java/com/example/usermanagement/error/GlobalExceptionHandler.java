@@ -1,5 +1,7 @@
 package com.example.usermanagement.error;
 
+import com.example.usermanagement.auth.InvalidCredentialsException;
+import com.example.usermanagement.auth.InvalidTokenException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -20,6 +22,7 @@ public class GlobalExceptionHandler {
     static final String NOT_FOUND = "Không tìm thấy";
     static final String METHOD_NOT_ALLOWED = "Phương thức không được hỗ trợ";
     static final String UNSUPPORTED_MEDIA = "Định dạng dữ liệu không được hỗ trợ";
+    static final String UNAUTHENTICATED = "Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn";
     static final String INTERNAL = "Lỗi hệ thống, vui lòng thử lại sau";
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
@@ -27,6 +30,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
     ResponseEntity<ErrorResponse> badRequest(Exception e) {
         return body(HttpStatus.BAD_REQUEST, INVALID_REQUEST);
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    ResponseEntity<ErrorResponse> invalidCredentials(InvalidCredentialsException e) {
+        return body(HttpStatus.UNAUTHORIZED, InvalidCredentialsException.MESSAGE);
+    }
+
+    @ExceptionHandler(InvalidTokenException.class)
+    ResponseEntity<ErrorResponse> invalidToken(InvalidTokenException e) {
+        return body(HttpStatus.UNAUTHORIZED, UNAUTHENTICATED);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

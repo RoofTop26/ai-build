@@ -4,6 +4,7 @@ import type { App } from 'vue'
 import type { RouteRecordRaw } from 'vue-router/auto'
 
 import { createRouter, createWebHistory } from 'vue-router/auto'
+import { setupAuthGuard } from './guards'
 
 function recursiveLayouts(route: RouteRecordRaw): RouteRecordRaw {
   if (route.children) {
@@ -28,6 +29,8 @@ const router = createRouter({
     ...[...pages].map(route => recursiveLayouts(route)),
   ],
 })
+
+setupAuthGuard(router)
 
 export { router }
 
