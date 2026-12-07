@@ -6,10 +6,10 @@
 | Column | Type | Rules |
 |--------|------|-------|
 | id | BIGINT PK auto-increment | existing |
-| username | VARCHAR(255) NOT NULL (to confirm in T007) | existing; **V2 adds UNIQUE**; matched on `LOWER(TRIM(username))`; collation recorded in T007 |
-| password | VARCHAR(255) NOT NULL (to confirm in T007) | existing; BCrypt hash; never serialized to clients; plaintext input ≤ 72 bytes UTF-8 |
+| username | VARCHAR(255) NULL (confirmed T007; collation utf8mb4_0900_ai_ci) | existing; **V2 adds UNIQUE**; matched on `LOWER(TRIM(username))`; collation recorded in T007 |
+| password | VARCHAR(255) NULL (confirmed T007) | existing; BCrypt hash; never serialized to clients; plaintext input ≤ 72 bytes UTF-8 |
 | active | BOOLEAN NOT NULL DEFAULT TRUE | **added in V2**; inactive = treated as invalid credentials |
-Types/lengths/nullability marked "to confirm" are inferred from the legacy entity and are updated here (and in the contract) after T007. No role column: every `admins` row has role ADMIN. No existing column is dropped or renamed. `created_at`/`updated_at` are not added.
+Confirmed by T007 (2026-12-07, MySQL 8.4.11): `id BIGINT NOT NULL AUTO_INCREMENT PK`, `password`/`username` `VARCHAR(255) DEFAULT NULL`, no unique index, no duplicates, collation `utf8mb4_0900_ai_ci` (case-insensitive). Nullability is kept as-is; rows with NULL username/password can never sign in. Server runs with `ANSI_QUOTES`: migrations use single quotes for strings only. No role column: every `admins` row has role ADMIN. No existing column is dropped or renamed. `created_at`/`updated_at` are not added.
 
 ### auth_audit_events
 | Column | Type | Rules |

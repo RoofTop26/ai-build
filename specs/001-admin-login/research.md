@@ -51,7 +51,7 @@
 - **First admin (dev only)**: `DevAdminBootstrap` (`@Profile("dev")`, `ApplicationRunner`): if `admins` is empty, creates one from env vars `ADMIN_USERNAME` and `ADMIN_PASSWORD` (BCrypt). Missing/blank var → warning, nothing created; never overwrites; never logs the password; not registered under other profiles (production: no admin created, no public creation endpoint). Base package: `com.example.usermanagement`.
 - **Username matching**: lookups use `LOWER(TRIM(username))`; T007 records the column collation, and the duplicate check uses the same expression so V2's unique key and the lookup agree.
 - **Precondition**: App cũ phải tắt khi dùng service mới (vì POST /admin/admins công khai).
-- **Open item**: the exact legacy column types/lengths/nullability for V1 are derived from the legacy entity; they must be confirmed against the real table (`SHOW CREATE TABLE admins`) before writing V1.
+- **T007 result (2026-12-07)**: confirmed legacy schema `id bigint NOT NULL AUTO_INCREMENT`, `password varchar(255) NULL`, `username varchar(255) NULL`, PK only; collation `utf8mb4_0900_ai_ci`; 1 row, 0 duplicates (exact and `LOWER(TRIM())`), 0 NULLs; no `flyway_schema_history`. V1 reproduces this exactly. V2 adds the unique key before anything else: MySQL DDL is not transactional, so with duplicates V2 aborts with no partial change (history then holds a failed V2 row that needs `flyway repair` after the data is fixed).
 
 ## R11. Testing approach
 - **Decision**: Testcontainers MySQL + Redis for integration tests (the real Aiven database is never touched by tests); clock injected into `TokenService` for expiry tests; Vitest with mocked fetch for portal; Mailgun not involved.

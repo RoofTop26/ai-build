@@ -1,0 +1,57 @@
+package com.example.usermanagement.error;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+/** Maps exceptions to {@link ErrorResponse}; messages are Vietnamese and never expose internals. */
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    static final String INVALID_REQUEST = "Dữ liệu không hợp lệ";
+    static final String NOT_FOUND = "Không tìm thấy";
+    static final String METHOD_NOT_ALLOWED = "Phương thức không được hỗ trợ";
+    static final String UNSUPPORTED_MEDIA = "Định dạng dữ liệu không được hỗ trợ";
+    static final String INTERNAL = "Lỗi hệ thống, vui lòng thử lại sau";
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+    ResponseEntity<ErrorResponse> badRequest(Exception e) {
+        return body(HttpStatus.BAD_REQUEST, INVALID_REQUEST);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    ResponseEntity<ErrorResponse> notFound(NoResourceFoundException e) {
+        return body(HttpStatus.NOT_FOUND, NOT_FOUND);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    ResponseEntity<ErrorResponse> methodNotAllowed(HttpRequestMethodNotSupportedException e) {
+        return body(HttpStatus.METHOD_NOT_ALLOWED, METHOD_NOT_ALLOWED);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    ResponseEntity<ErrorResponse> unsupportedMedia(HttpMediaTypeNotSupportedException e) {
+        return body(HttpStatus.UNSUPPORTED_MEDIA_TYPE, UNSUPPORTED_MEDIA);
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ErrorResponse> unexpected(Exception e) {
+        // Log the type only; exception messages may carry sensitive data.
+        log.error("Unhandled exception: {}", e.getClass().getName());
+        return body(HttpStatus.INTERNAL_SERVER_ERROR, INTERNAL);
+    }
+
+    private static ResponseEntity<ErrorResponse> body(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(new ErrorResponse(message));
+    }
+}

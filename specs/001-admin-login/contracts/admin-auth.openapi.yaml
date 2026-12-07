@@ -60,7 +60,7 @@ components:
       type: object
       required: [username, password]
       properties:
-        username: { type: string, minLength: 1, maxLength: 255, description: "maxLength to be confirmed against the legacy column (T007)" }
+        username: { type: string, minLength: 1, maxLength: 255, description: "Legacy column admins.username varchar(255) (confirmed T007)" }
         password: { type: string, minLength: 1, maxLength: 72, description: "At most 72 bytes in UTF-8 (BCrypt limit); longer input returns 400" }
     AuthResponse:
       type: object
