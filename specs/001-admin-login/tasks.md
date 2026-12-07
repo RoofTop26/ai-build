@@ -150,12 +150,12 @@ description: "Task list for Admin Portal Login"
 **Independent Test**: quickstart scenario 4.
 
 ### Tests first
-- [ ] T051 [P] [US4] Write failing MockMvc/IT tests for `POST /admin/logout`: 204; same access token → 401 afterwards; same refresh cookie → 401; cookie cleared; another session (different `sid`) still valid; unauthenticated/revoked → 401; audit `LOGOUT` in `BT/integration/LogoutFlowIT.java`
-- [ ] T052 [P] [US4] Write failing Vitest tests: sign-out control calls logout, clears store, redirects to `/login`; local state is cleared even if the request fails (e.g. 401) in `FE/tests/components/UserProfile.spec.ts`
+- [X] T051 [P] [US4] Write failing MockMvc/IT tests for `POST /admin/logout`: 204; same access token → 401 afterwards; same refresh cookie → 401; cookie cleared; another session (different `sid`) still valid; unauthenticated/revoked → 401; audit `LOGOUT` in `BT/integration/LogoutFlowIT.java`
+- [X] T052 [P] [US4] Write failing Vitest tests: sign-out control calls logout, clears store, redirects to `/login`; local state is cleared even if the request fails (e.g. 401) in `FE/tests/components/UserProfile.spec.ts`
 
 ### Implementation
-- [ ] T053 [US4] Implement `AuthService.logout` and `POST /admin/logout` (revoke `sid`, clear cookie) in `BE/auth/AuthService.java`, `BE/auth/AdminAuthController.java` (T051 must pass)
-- [ ] T054 [US4] Add sign-out control to the Vuexy user menu and store `logout()` in `FE/src/layouts/components/UserProfile.vue`, `FE/src/stores/auth.ts` (T052 must pass)
+- [X] T053 [US4] Implement `AuthService.logout` and `POST /admin/logout` (revoke `sid`, clear cookie) in `BE/auth/AuthService.java`, `BE/auth/AdminAuthController.java` (T051 must pass)
+- [X] T054 [US4] Add sign-out control to the Vuexy user menu and store `logout()` in `FE/src/layouts/components/UserProfile.vue`, `FE/src/stores/auth.ts` (T052 must pass)
 
 **Checkpoint**: All five stories complete
 

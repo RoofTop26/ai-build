@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** contracts/admin-auth.openapi.yaml: /admin/login, /admin/refresh, /admin/me. Responses are DTOs only. */
+/** contracts/admin-auth.openapi.yaml: /admin/login, /admin/refresh, /admin/logout, /admin/me. Responses are DTOs only. */
 @RestController
 @RequestMapping("/admin")
 public class AdminAuthController {
@@ -58,6 +58,12 @@ public class AdminAuthController {
             throw new RefreshRejectedException(true);
         }
         return sessionResponse(authService.refresh(refreshToken, http.getRemoteAddr()));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@AuthenticationPrincipal AdminPrincipal principal, HttpServletRequest http) {
+        authService.logout(principal, http.getRemoteAddr());
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookies.clear().toString()).build();
     }
 
     @GetMapping("/me")

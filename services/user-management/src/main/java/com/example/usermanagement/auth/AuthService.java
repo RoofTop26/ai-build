@@ -110,6 +110,12 @@ public class AuthService {
         return new LoginResult(admin, tokens.rotate(claims));
     }
 
+    /** Ends the caller's session server-side; other sessions of the same admin are not affected. */
+    public void logout(AdminPrincipal principal, String ip) {
+        revocations.revokeSession(principal.sessionId());
+        audit.record(AuditEventType.LOGOUT, null, principal.adminId(), principal.sessionId(), ip);
+    }
+
     /** Active admin for an authenticated request, or 401 if the account is gone or deactivated. */
     public Admin currentAdmin(long adminId) {
         return admins.findById(adminId)
