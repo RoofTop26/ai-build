@@ -18,6 +18,7 @@ import com.example.usermanagement.audit.AuditService;
 import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.InvalidCredentialsException;
 import com.example.usermanagement.auth.LoginAttemptService;
+import com.example.usermanagement.auth.SessionRevocationService;
 import com.example.usermanagement.auth.TokenService;
 import com.example.usermanagement.config.AuthProperties;
 import java.time.Clock;
@@ -46,7 +47,8 @@ class AuthServiceLoginTest {
     void setUp() {
         when(attempts.acquire(anyString())).thenReturn(Duration.ZERO);
         when(attempts.recordFailure(anyString())).thenReturn(Duration.ZERO);
-        service = new AuthService(repository, encoder, tokens, audit, attempts);
+        service = new AuthService(repository, encoder, tokens, audit, attempts,
+                mock(SessionRevocationService.class), jwt, Clock.systemUTC());
         admin = new Admin("admin", encoder.encode("correct-pass"), true);
         ReflectionTestUtils.setField(admin, "id", 5L);
     }

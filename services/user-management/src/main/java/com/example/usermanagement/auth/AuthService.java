@@ -4,10 +4,15 @@ import com.example.usermanagement.admin.Admin;
 import com.example.usermanagement.admin.AdminRepository;
 import com.example.usermanagement.audit.AuditEventType;
 import com.example.usermanagement.audit.AuditService;
+import com.example.usermanagement.auth.TokenService.RefreshClaims;
 import com.example.usermanagement.auth.TokenService.TokenPair;
+import com.example.usermanagement.config.AuthProperties;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
+import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -25,15 +30,21 @@ public class AuthService {
     private final TokenService tokens;
     private final AuditService audit;
     private final LoginAttemptService attempts;
+    private final SessionRevocationService revocations;
+    private final Duration reuseGrace;
+    private final Clock clock;
     private final String dummyHash;
 
     public AuthService(AdminRepository admins, PasswordEncoder encoder, TokenService tokens, AuditService audit,
-            LoginAttemptService attempts) {
+            LoginAttemptService attempts, SessionRevocationService revocations, AuthProperties.Jwt jwt, Clock clock) {
         this.admins = admins;
         this.encoder = encoder;
         this.tokens = tokens;
         this.audit = audit;
         this.attempts = attempts;
+        this.revocations = revocations;
+        this.reuseGrace = jwt.refreshReuseGrace();
+        this.clock = clock;
         this.dummyHash = encoder.encode("timing-equalizer-not-a-real-password");
     }
 
@@ -60,6 +71,43 @@ public class AuthService {
         TokenPair pair = tokens.issueForLogin(admin.getId());
         audit.record(AuditEventType.LOGIN_SUCCESS, username, admin.getId(), pair.sessionId(), ip);
         return new LoginResult(admin, pair);
+    }
+
+    /**
+     * Rotates a refresh token (research R2, R8). A token is single-use: reuse within the grace window after its
+     * rotation is refused without ending the session (another tab may have rotated it a moment ago); later reuse
+     * is treated as theft and revokes the whole session. The session's absolute expiry is never extended.
+     */
+    public LoginResult refresh(String refreshToken, String ip) {
+        RefreshClaims claims;
+        try {
+            claims = tokens.parseRefresh(refreshToken);
+        } catch (InvalidTokenException e) {
+            audit.record(AuditEventType.REFRESH_FAILURE, null, null, null, ip);
+            throw new RefreshRejectedException(true);
+        }
+        String sid = claims.sessionId();
+        if (revocations.isSessionRevoked(sid)) {
+            audit.record(AuditEventType.REFRESH_FAILURE, null, claims.adminId(), sid, ip);
+            throw new RefreshRejectedException(true);
+        }
+        Admin admin = admins.findById(claims.adminId()).filter(Admin::isActive).orElse(null);
+        if (admin == null) {
+            revocations.revokeSession(sid);
+            audit.record(AuditEventType.REFRESH_FAILURE, null, claims.adminId(), sid, ip);
+            throw new RefreshRejectedException(true);
+        }
+        Optional<Instant> rotatedAt = revocations.claimRotation(claims.tokenId(), claims.expiresAt());
+        if (rotatedAt.isPresent()) {
+            if (!clock.instant().isAfter(rotatedAt.get().plus(reuseGrace))) {
+                audit.record(AuditEventType.REFRESH_FAILURE, admin.getUsername(), admin.getId(), sid, ip);
+                throw new RefreshRejectedException(false);
+            }
+            revocations.revokeSession(sid);
+            audit.record(AuditEventType.REFRESH_REUSE, admin.getUsername(), admin.getId(), sid, ip);
+            throw new RefreshRejectedException(true);
+        }
+        return new LoginResult(admin, tokens.rotate(claims));
     }
 
     /** Active admin for an authenticated request, or 401 if the account is gone or deactivated. */

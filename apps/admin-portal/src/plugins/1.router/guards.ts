@@ -1,7 +1,7 @@
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router'
 import { store as pinia } from '@/plugins/2.pinia'
 import { useAuthStore } from '@/stores/auth'
-import { refreshSession, setForbiddenHandler } from '@/utils/api'
+import { setForbiddenHandler, setSessionEndedHandler } from '@/utils/api'
 
 type AuthStore = ReturnType<typeof useAuthStore>
 
@@ -47,8 +47,14 @@ export async function authGuard(to: RouteLocationNormalized, { store, refresh }:
 export function setupAuthGuard(router: Router) {
   const store = useAuthStore(pinia)
 
-  router.beforeEach(to => authGuard(to, { store, refresh: refreshSession }))
+  router.beforeEach(to => authGuard(to, { store, refresh: () => store.init() }))
   setForbiddenHandler(() => {
     router.replace({ path: '/login', query: { denied: '1' } })
+  })
+  setSessionEndedHandler(() => {
+    const current = router.currentRoute.value
+
+    if (!current.meta.public)
+      router.replace({ path: '/login', query: { expired: '1', to: current.fullPath } })
   })
 }

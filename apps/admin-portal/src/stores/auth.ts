@@ -1,7 +1,10 @@
 import { FetchError } from 'ofetch'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { apiFetch } from '@/utils/api'
+import { apiFetch, refreshSession } from '@/utils/api'
+
+/** Renew this long before the access token expires (research R8). */
+export const RENEW_BEFORE_EXPIRY_MS = 60_000
 
 /** contracts/admin-auth.openapi.yaml AdminProfile */
 export interface AdminProfile {
@@ -65,14 +68,28 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => status.value === 'authenticated' && accessToken.value !== null)
   const isAdmin = computed(() => user.value?.role === 'ADMIN')
 
+  let renewTimer: ReturnType<typeof setTimeout> | undefined
+
+  function cancelRenewal() {
+    clearTimeout(renewTimer)
+    renewTimer = undefined
+  }
+
   function setSession(response: AuthResponse) {
     user.value = response.admin
     accessToken.value = response.accessToken
     expiresAt.value = Date.now() + response.expiresIn * 1000
     status.value = 'authenticated'
+
+    // Silent renewal shortly before expiry, so an active admin never sees a 401.
+    cancelRenewal()
+    renewTimer = setTimeout(() => {
+      void refreshSession()
+    }, Math.max(0, response.expiresIn * 1000 - RENEW_BEFORE_EXPIRY_MS))
   }
 
   function clearSession() {
+    cancelRenewal()
     user.value = null
     accessToken.value = null
     expiresAt.value = null
@@ -81,6 +98,14 @@ export const useAuthStore = defineStore('auth', () => {
 
   function markRefreshing() {
     status.value = 'refreshing'
+  }
+
+  /** Restores the session after a page load from the refresh cookie; no request if one is already in memory. */
+  async function init(): Promise<boolean> {
+    if (isAuthenticated.value)
+      return true
+
+    return refreshSession()
   }
 
   /** POST /admin/login; throws LoginError on failure. */
@@ -96,5 +121,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { user, accessToken, status, expiresAt, isAuthenticated, isAdmin, setSession, clearSession, markRefreshing, login }
+  return { user, accessToken, status, expiresAt, isAuthenticated, isAdmin, setSession, clearSession, markRefreshing, init, login }
 })

@@ -128,16 +128,16 @@ description: "Task list for Admin Portal Login"
 **Independent Test**: quickstart scenario 3.
 
 ### Tests first
-- [ ] T043 [P] [US3] Write failing unit tests for `SessionRevocationService` (`revoked:jti:<jti>`, `revoked:sid:<sid>` keys and TTLs, fail closed) in `BT/unit/SessionRevocationServiceTest.java`
-- [ ] T044 [P] [US3] Write failing MockMvc/IT tests for `POST /admin/refresh`: requires cookie and `X-Requested-With: admin-portal`; rotates cookie and revokes old `jti`; reuse of a rotated `jti` inside the 10 s grace window (data-model.md Redis `revoked:jti` holds the rotation timestamp) → 401 without revoking the session; reuse outside the window revokes the whole `sid`; expired/other-`typ`/revoked token → 401 and cookie cleared; 24 h absolute cap not extended by rotation; Redis down → 503 in `BT/integration/RefreshFlowIT.java`
-- [ ] T045 [P] [US3] Write failing test: an access token whose `sid` is revoked is rejected with 401 on any `/admin/**` request in `BT/web/RevokedSessionAccessTest.java` (must fail before T048)
-- [ ] T046 [P] [US3] Write failing Vitest tests: scheduled silent refresh ~60 s before expiry; reload restores session via refresh; failed refresh is retried once after ~500 ms then redirects to `/login` with session-ended notice; concurrent callers share one refresh promise in `FE/tests/stores/auth-refresh.spec.ts`
-- [ ] T047 [P] [US3] Write failing simulated-clock test for SC-004: 8 hours of activity with renewals every ≤ 15 min causes zero forced re-logins, while idle past the 24 h cap forces login in `BT/integration/SessionLifetimeIT.java`
+- [X] T043 [P] [US3] Write failing unit tests for `SessionRevocationService` (`revoked:jti:<jti>`, `revoked:sid:<sid>` keys and TTLs, fail closed) in `BT/unit/SessionRevocationServiceTest.java`
+- [X] T044 [P] [US3] Write failing MockMvc/IT tests for `POST /admin/refresh`: requires cookie and `X-Requested-With: admin-portal`; rotates cookie and revokes old `jti`; reuse of a rotated `jti` inside the 10 s grace window (data-model.md Redis `revoked:jti` holds the rotation timestamp) → 401 without revoking the session; reuse outside the window revokes the whole `sid`; expired/other-`typ`/revoked token → 401 and cookie cleared; 24 h absolute cap not extended by rotation; Redis down → 503 in `BT/integration/RefreshFlowIT.java`
+- [X] T045 [P] [US3] Write failing test: an access token whose `sid` is revoked is rejected with 401 on any `/admin/**` request in `BT/web/RevokedSessionAccessTest.java` (must fail before T048)
+- [X] T046 [P] [US3] Write failing Vitest tests: scheduled silent refresh ~60 s before expiry; reload restores session via refresh; failed refresh is retried once after ~500 ms then redirects to `/login` with session-ended notice; concurrent callers share one refresh promise in `FE/tests/stores/auth-refresh.spec.ts`
+- [X] T047 [P] [US3] Write failing simulated-clock test for SC-004: 8 hours of activity with renewals every ≤ 15 min causes zero forced re-logins, while idle past the 24 h cap forces login in `BT/integration/SessionLifetimeIT.java`
 
 ### Implementation
-- [ ] T048 [US3] Implement `SessionRevocationService` in `BE/auth/SessionRevocationService.java` (T043 must pass) and extend `JwtAuthenticationFilter` to reject access tokens whose `sid` is revoked in `BE/auth/JwtAuthenticationFilter.java` (T045 must pass)
-- [ ] T049 [US3] Implement `AuthService.refresh` (rotation storing the rotation timestamp in `revoked:jti:<jti>`, 10 s grace, reuse detection, audit `REFRESH_FAILURE`/`REFRESH_REUSE`) and `POST /admin/refresh` in `BE/auth/AuthService.java`, `BE/auth/AdminAuthController.java` (T044, T047 must pass)
-- [ ] T050 [US3] Implement store `refresh()` (with credentials + `X-Requested-With` via the API client), `init()` restore-on-load, expiry timer, one delayed retry, session-ended notice in `FE/src/stores/auth.ts`, `FE/src/main.ts` (T046 must pass)
+- [X] T048 [US3] Implement `SessionRevocationService` in `BE/auth/SessionRevocationService.java` (T043 must pass) and extend `JwtAuthenticationFilter` to reject access tokens whose `sid` is revoked in `BE/auth/JwtAuthenticationFilter.java` (T045 must pass)
+- [X] T049 [US3] Implement `AuthService.refresh` (rotation storing the rotation timestamp in `revoked:jti:<jti>`, 10 s grace, reuse detection, audit `REFRESH_FAILURE`/`REFRESH_REUSE`) and `POST /admin/refresh` in `BE/auth/AuthService.java`, `BE/auth/AdminAuthController.java` (T044, T047 must pass)
+- [X] T050 [US3] Implement store `refresh()` (with credentials + `X-Requested-With` via the API client), `init()` restore-on-load, expiry timer, one delayed retry, session-ended notice in `FE/src/stores/auth.ts`, `FE/src/main.ts` (T046 must pass)
 
 **Checkpoint**: Active admins stay signed in; stale sessions are bounced
 

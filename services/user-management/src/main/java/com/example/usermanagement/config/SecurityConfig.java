@@ -1,6 +1,7 @@
 package com.example.usermanagement.config;
 
 import com.example.usermanagement.auth.JwtAuthenticationFilter;
+import com.example.usermanagement.auth.SessionRevocationService;
 import com.example.usermanagement.auth.TokenService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -32,8 +33,8 @@ public class SecurityConfig {
     static final String FORBIDDEN = "Bạn không có quyền truy cập";
 
     @Bean
-    JwtAuthenticationFilter jwtAuthenticationFilter(TokenService tokens) {
-        return new JwtAuthenticationFilter(tokens);
+    JwtAuthenticationFilter jwtAuthenticationFilter(TokenService tokens, SessionRevocationService revocations) {
+        return new JwtAuthenticationFilter(tokens, revocations);
     }
 
     @Bean

@@ -17,11 +17,23 @@ export function setForbiddenHandler(handler: (() => void) | null) {
   forbiddenHandler = handler
 }
 
+let sessionEndedHandler: (() => void) | null = null
+
+/** Called when an existing session could not be renewed (the router sends the admin to /login?expired=1). */
+export function setSessionEndedHandler(handler: (() => void) | null) {
+  sessionEndedHandler = handler
+}
+
+/** Delay before the single retry of a failed renewal (research R8: another tab may have just rotated the cookie). */
+export const REFRESH_RETRY_DELAY_MS = 500
+
 let inFlightRefresh: Promise<boolean> | null = null
 
 /**
  * Renews the session using the HttpOnly refresh cookie. Concurrent callers share one request.
  * Resolves true when a new access token was stored, false when the session is over (state cleared).
+ * When a session existed, a failure is retried once after REFRESH_RETRY_DELAY_MS; if that fails too the
+ * session-ended handler is notified.
  */
 export function refreshSession(): Promise<boolean> {
   if (!inFlightRefresh) {
@@ -33,27 +45,44 @@ export function refreshSession(): Promise<boolean> {
   return inFlightRefresh
 }
 
-async function doRefresh(): Promise<boolean> {
-  const store = useAuthStore()
-
-  store.markRefreshing()
+async function requestRefresh(): Promise<AuthResponse | null> {
   try {
-    const response = await ofetch<AuthResponse>('/admin/refresh', {
+    return await ofetch<AuthResponse>('/admin/refresh', {
       baseURL: baseURL(),
       method: 'POST',
       credentials: 'include',
       headers: { 'X-Requested-With': 'admin-portal' },
     })
+  }
+  catch {
+    return null
+  }
+}
 
+async function doRefresh(): Promise<boolean> {
+  const store = useAuthStore()
+  const hadSession = store.accessToken !== null
+
+  store.markRefreshing()
+
+  let response = await requestRefresh()
+
+  if (!response && hadSession) {
+    await new Promise(resolve => setTimeout(resolve, REFRESH_RETRY_DELAY_MS))
+    response = await requestRefresh()
+  }
+
+  if (response) {
     store.setSession(response)
 
     return true
   }
-  catch {
-    store.clearSession()
 
-    return false
-  }
+  store.clearSession()
+  if (hadSession)
+    sessionEndedHandler?.()
+
+  return false
 }
 
 function isAuthEndpoint(url: string) {
