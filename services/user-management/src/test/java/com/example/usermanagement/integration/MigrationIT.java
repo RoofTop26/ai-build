@@ -28,7 +28,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 /**
- * T008 (001) / T007 (002): Flyway V1–V4 against Testcontainers MySQL only.
+ * T008 (001) / T007 (002): Flyway V1–V5 against Testcontainers MySQL only.
  * The real database is never touched.
  */
 @Testcontainers
@@ -64,6 +64,9 @@ class MigrationIT {
     static final List<String> LEGACY_USERS_COLUMNS = List.of("id", "created_at", "dob", "name", "status", "updated_at",
             "password", "username", "email");
 
+    static final List<String> USERS_COLUMNS_AT_V5 = List.of("id", "created_at", "dob", "name", "status", "updated_at",
+            "password", "username", "email", "email_verified");
+
     @Container
     @ServiceConnection
     static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
@@ -88,15 +91,16 @@ class MigrationIT {
 
     // (a) fresh database: V1–V4 run, Hibernate validate passed (context started)
     @Test
-    void freshDatabaseGetsV1ToV4AndPassesHibernateValidation() {
+    void freshDatabaseGetsV1ToV5AndPassesHibernateValidation() {
         List<String> versions = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank", String.class);
-        assertThat(versions).containsExactly("1", "2", "3", "4");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5");
         assertThat(columns(jdbc, "admins")).containsExactly("id", "password", "username", "active");
         assertThat(columns(jdbc, "auth_audit_events")).containsExactly("id", "event_type", "username", "account_id",
                 "account_type", "session_id", "ip", "created_at");
         // V3 reproduces the legacy users table (data-model.md users.*), column order and unique keys included.
-        assertThat(columns(jdbc, "users")).containsExactlyElementsOf(LEGACY_USERS_COLUMNS);
+        // V5 appends email_verified after the legacy columns.
+        assertThat(columns(jdbc, "users")).containsExactlyElementsOf(USERS_COLUMNS_AT_V5);
         assertThat(jdbc.queryForList("SELECT CONCAT(INDEX_NAME, ':', COLUMN_NAME) FROM information_schema.STATISTICS "
                 + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND NON_UNIQUE = 0 ORDER BY INDEX_NAME",
                 String.class)).containsExactly("PRIMARY:id", "UK6dotkott2kjsp8vw4d0m25fb7:email",
@@ -148,7 +152,7 @@ class MigrationIT {
 
         try (Connection c = connect(db); Statement s = c.createStatement()) {
             List<String> history = strings(s, "SELECT CONCAT(version, ':', type) FROM flyway_schema_history ORDER BY installed_rank");
-            assertThat(history).containsExactly("1:BASELINE", "2:SQL", "3:SQL", "4:SQL");
+            assertThat(history).containsExactly("1:BASELINE", "2:SQL", "3:SQL", "4:SQL", "5:SQL");
             assertThat(strings(s, "SELECT CONCAT(username, '|', password, '|', active) FROM admins"))
                     .containsExactly("admin|$2a$10$legacyhash|1");
             assertThat(strings(s, "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
@@ -185,14 +189,40 @@ class MigrationIT {
 
         try (Connection c = connect(db); Statement s = c.createStatement()) {
             assertThat(strings(s, "SELECT CONCAT(version, ':', type) FROM flyway_schema_history ORDER BY installed_rank"))
-                    .containsExactly("1:BASELINE", "2:SQL", "3:SQL", "4:SQL");
+                    .containsExactly("1:BASELINE", "2:SQL", "3:SQL", "4:SQL", "5:SQL");
             assertThat(strings(s, "SELECT CONCAT_WS('|', username, password, name, email, status, created_at, updated_at) "
                     + "FROM users")).containsExactly(
                     "alice|$2a$10$userhash|Alice|alice@example.com|ACTIVE|2025-01-01 00:00:00.000000|2025-01-02 00:00:00.000000");
             assertThat(strings(s, "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
-                    + "AND TABLE_NAME = 'users' ORDER BY ORDINAL_POSITION")).containsExactlyElementsOf(LEGACY_USERS_COLUMNS);
+                    + "AND TABLE_NAME = 'users' ORDER BY ORDINAL_POSITION")).containsExactlyElementsOf(USERS_COLUMNS_AT_V5);
             assertThat(strings(s, "SELECT CONCAT_WS('|', event_type, username, account_id, account_type) "
                     + "FROM auth_audit_events")).containsExactly("LOGIN_SUCCESS|admin|1|ADMIN");
+        }
+    }
+
+    // (003) V5 marks every pre-existing user as verified; later inserts default to not verified.
+    @Test
+    void v5MarksExistingUsersVerifiedAndDefaultsNewOnesToUnverified() throws Exception {
+        String db = createDatabase("at_v4_case");
+        try (Connection c = connect(db); Statement s = c.createStatement()) {
+            s.execute(LEGACY_ADMINS_DDL);
+            s.execute(LEGACY_USERS_DDL);
+        }
+        Flyway.configure().dataSource(url(db), MYSQL.getUsername(), MYSQL.getPassword())
+                .locations("classpath:db/migration").baselineOnMigrate(true).baselineVersion("1")
+                .target("4").load().migrate();
+        try (Connection c = connect(db); Statement s = c.createStatement()) {
+            s.execute("INSERT INTO users (created_at, updated_at, username, password, status) VALUES "
+                    + "(NOW(6), NOW(6), 'active_user', 'h', 'ACTIVE'), (NOW(6), NOW(6), 'inactive_user', 'h', 'INACTIVE')");
+        }
+
+        flyway(db).migrate();
+
+        try (Connection c = connect(db); Statement s = c.createStatement()) {
+            assertThat(strings(s, "SELECT CONCAT(username, '|', email_verified) FROM users ORDER BY username"))
+                    .containsExactly("active_user|1", "inactive_user|1");
+            s.execute("INSERT INTO users (created_at, updated_at, username, password) VALUES (NOW(6), NOW(6), 'later', 'h')");
+            assertThat(strings(s, "SELECT email_verified FROM users WHERE username = 'later'")).containsExactly("0");
         }
     }
 

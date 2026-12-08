@@ -6,15 +6,15 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.Immutable;
+import java.time.LocalDateTime;
 
 /**
- * Legacy {@code users} row, read-only for sign-in (data-model.md users.id, users.username, users.password,
- * users.name, users.status). Other legacy columns are not mapped and never written.
+ * Legacy {@code users} row (data-model.md users.id, users.username, users.password, users.name, users.status,
+ * users.email) plus {@code email_verified} (V5). Only the password reset writes it. Other legacy columns are not
+ * mapped and never written.
  * Never serialize this entity to clients: it carries the password hash.
  */
 @Entity
-@Immutable
 @Table(name = "users")
 public class User {
 
@@ -35,6 +35,15 @@ public class User {
     @Enumerated(EnumType.STRING)
     @Column(name = "status")
     private UserStatus status;
+
+    @Column(name = "email")
+    private String email;
+
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified;
+
+    @Column(name = "updated_at", nullable = false)
+    private LocalDateTime updatedAt;
 
     protected User() {
     }
@@ -57,6 +66,27 @@ public class User {
 
     public UserStatus getStatus() {
         return status;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    /**
+     * Stores the new hash. An account whose email was never verified is activated (the reset link proves mailbox
+     * ownership) and marked verified; a verified account keeps its status (an admin may have deactivated it).
+     */
+    public void applyPasswordReset(String newHash, LocalDateTime now) {
+        this.password = newHash;
+        if (!emailVerified) {
+            this.status = UserStatus.ACTIVE;
+        }
+        this.emailVerified = true;
+        this.updatedAt = now;
     }
 
     public boolean isActive() {
