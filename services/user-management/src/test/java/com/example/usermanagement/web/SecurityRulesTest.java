@@ -13,6 +13,7 @@ import com.example.usermanagement.auth.AuthAccount;
 import com.example.usermanagement.auth.AdminAuthController;
 import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.TokenService;
+import com.example.usermanagement.auth.UserAuthController;
 import com.example.usermanagement.support.TestJwt;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -24,9 +25,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** T032: who may reach /admin/**. */
-@WebMvcTest(controllers = AdminAuthController.class, properties = {
-        "auth.jwt.secret=" + TestJwt.SECRET, "auth.cors.allowed-origins=http://localhost:5173"})
+/** T032 (001) / T031 (002): who may reach /admin/** and /portal/**. */
+@WebMvcTest(controllers = {AdminAuthController.class, UserAuthController.class}, properties = {
+        "auth.jwt.secret=" + TestJwt.SECRET,
+        "auth.cors.allowed-origins=http://localhost:5173,http://localhost:5174"})
 @Import(WebTestConfig.class)
 class SecurityRulesTest {
 
@@ -111,6 +113,60 @@ class SecurityRulesTest {
     void loginIsPublic() throws Exception {
         mvc.perform(post("/admin/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    // ---- 002 T031: /portal/** needs ROLE_USER; sessions never cross portals ----
+
+    private String userToken() {
+        when(authService.currentAccount(AccountRealm.USER, 1L))
+                .thenReturn(new AuthAccount(1L, "alice", "Alice", "$2a$10$x", true));
+        return tokens.issueForLogin(AccountRealm.USER, 1L).accessToken().value();
+    }
+
+    @Test
+    void portalWithoutTokenIs401() throws Exception {
+        mvc.perform(get("/portal/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn"));
+        mvc.perform(get("/portal/orders")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void userTokenReachesPortalMe() throws Exception {
+        mvc.perform(get("/portal/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("USER"));
+    }
+
+    @Test
+    void adminTokenIsForbiddenOnThePortal() throws Exception {
+        mvc.perform(get("/portal/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("Bạn không có quyền truy cập"));
+    }
+
+    @Test
+    void userTokenIsForbiddenOnAdminEndpoints() throws Exception {
+        mvc.perform(get("/admin/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/admin/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void portalLoginIsPublic() throws Exception {
+        mvc.perform(post("/portal/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void corsAllowsTheUserPortalOrigin() throws Exception {
+        mvc.perform(options("/portal/login")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:5174")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5174"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
     }
 
     @Test

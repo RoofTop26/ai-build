@@ -1,5 +1,6 @@
 package com.example.usermanagement.error;
 
+import com.example.usermanagement.auth.AccountInactiveException;
 import com.example.usermanagement.auth.AccountLockedException;
 import com.example.usermanagement.auth.InvalidCredentialsException;
 import com.example.usermanagement.auth.InvalidTokenException;
@@ -38,6 +39,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     ResponseEntity<ErrorResponse> invalidCredentials(InvalidCredentialsException e) {
         return body(HttpStatus.UNAUTHORIZED, InvalidCredentialsException.MESSAGE);
+    }
+
+    /** 002 research U3: only raised after a correct password, so the status is not disclosed to guessers. */
+    @ExceptionHandler(AccountInactiveException.class)
+    ResponseEntity<ErrorResponse> inactive(AccountInactiveException e) {
+        return body(HttpStatus.FORBIDDEN, AccountInactiveException.MESSAGE);
     }
 
     @ExceptionHandler(AccountLockedException.class)

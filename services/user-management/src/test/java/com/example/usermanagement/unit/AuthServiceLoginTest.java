@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.example.usermanagement.audit.AuditEventType;
 import com.example.usermanagement.audit.AuditService;
 import com.example.usermanagement.auth.AccountDirectory;
+import com.example.usermanagement.auth.AccountInactiveException;
 import com.example.usermanagement.auth.AccountRealm;
 import com.example.usermanagement.auth.AuthAccount;
 import com.example.usermanagement.auth.AuthService;
@@ -34,7 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-/** T023 (001) / T010 (002): AuthService.login for realm ADMIN, behind the AccountDirectory port. */
+/** T023 (001) / T010, T022 (002): AuthService.login for realms ADMIN and USER, behind the AccountDirectory port. */
 class AuthServiceLoginTest {
 
     private final AuditService audit = mock(AuditService.class);
@@ -44,6 +45,7 @@ class AuthServiceLoginTest {
             Duration.ofHours(24), Duration.ofSeconds(10));
     private final TokenService tokens = new TokenService(jwt, Clock.systemUTC());
     private final FakeDirectory admins = new FakeDirectory(AccountRealm.ADMIN);
+    private final FakeDirectory users = new FakeDirectory(AccountRealm.USER);
     private AuthService service;
     private AuthAccount admin;
 
@@ -51,7 +53,7 @@ class AuthServiceLoginTest {
     void setUp() {
         when(attempts.acquire(any(), anyString())).thenReturn(Duration.ZERO);
         when(attempts.recordFailure(any(), anyString())).thenReturn(Duration.ZERO);
-        service = new AuthService(List.of(admins), encoder, tokens, audit, attempts,
+        service = new AuthService(List.of(admins, users), encoder, tokens, audit, attempts,
                 mock(SessionRevocationService.class), jwt, Clock.systemUTC());
         admin = admins.add(new AuthAccount(5L, "admin", null, encoder.encode("correct-pass"), true));
     }
@@ -120,6 +122,112 @@ class AuthServiceLoginTest {
 
         verify(attempts).acquire(AccountRealm.ADMIN, "admin");
         verify(attempts).recordFailure(AccountRealm.ADMIN, "admin");
+    }
+
+    // ---- 002 T022: realm USER (research U3) ----
+
+    private AuthAccount user(long id, String username, String password, boolean active) {
+        return users.add(new AuthAccount(id, username, "Name " + id, password == null ? null : encoder.encode(password),
+                active));
+    }
+
+    @Test
+    void activeUserGetsAUserSession() {
+        user(11L, "alice", "user-pass", true);
+
+        AuthService.LoginResult result = service.login(AccountRealm.USER, " Alice ", "user-pass", "10.0.0.2");
+
+        assertThat(result.account().id()).isEqualTo(11L);
+        assertThat(tokens.parseAccess(result.tokens().accessToken().value()).role()).isEqualTo("USER");
+        assertThat(tokens.parseRefresh(result.tokens().refreshToken().value()).realm()).isEqualTo(AccountRealm.USER);
+        verify(attempts).recordSuccess(AccountRealm.USER, "alice");
+        verify(audit).record(eq(AccountRealm.USER), eq(AuditEventType.LOGIN_SUCCESS), eq("alice"), eq(11L),
+                eq(result.tokens().sessionId()), eq("10.0.0.2"));
+    }
+
+    @Test
+    void userRealmLooksUpUsersOnly() {
+        assertThatThrownBy(() -> service.login(AccountRealm.USER, "admin", "correct-pass", null))
+                .isInstanceOf(InvalidCredentialsException.class);
+        assertThat(admins.lookups).isEmpty();
+    }
+
+    @Test
+    void unknownUserWrongPasswordAndNullPasswordGetTheGenericErrorWithOneBcryptCheckEach() {
+        user(12L, "bob", "user-pass", true);
+        user(13L, "nopass", null, true);
+
+        var unknown = catchMessage(() -> service.login(AccountRealm.USER, "ghost", "user-pass", null));
+        var wrong = catchMessage(() -> service.login(AccountRealm.USER, "bob", "bad-pass", null));
+        var noPassword = catchMessage(() -> service.login(AccountRealm.USER, "nopass", "user-pass", null));
+
+        assertThat(unknown).isEqualTo(wrong).isEqualTo(noPassword).isEqualTo(InvalidCredentialsException.MESSAGE);
+        verify(encoder).matches(eq("bad-pass"), anyString());
+        verify(encoder, org.mockito.Mockito.times(2)).matches(eq("user-pass"), anyString());
+        verify(attempts, org.mockito.Mockito.times(3)).recordFailure(eq(AccountRealm.USER), anyString());
+    }
+
+    @Test
+    void inactiveUserWithWrongPasswordGetsTheGenericErrorAndTheFailureCounts() {
+        user(14L, "pending", "user-pass", false);
+
+        assertThat(catchMessage(() -> service.login(AccountRealm.USER, "pending", "bad-pass", null)))
+                .isEqualTo(InvalidCredentialsException.MESSAGE);
+
+        verify(attempts).recordFailure(AccountRealm.USER, "pending");
+        verify(attempts, never()).recordSuccess(any(), anyString());
+    }
+
+    @Test
+    void inactiveUserWithCorrectPasswordIsToldTheAccountIsNotActivated() {
+        user(15L, "pending", "user-pass", false);
+
+        assertThatThrownBy(() -> service.login(AccountRealm.USER, "pending", "user-pass", "10.0.0.3"))
+                .isInstanceOf(AccountInactiveException.class)
+                .hasMessage("Tài khoản chưa được kích hoạt");
+
+        // The password was right, so the failure counter is cleared; no session is started.
+        verify(attempts).recordSuccess(AccountRealm.USER, "pending");
+        verify(attempts, never()).recordFailure(any(), anyString());
+        verify(audit).record(eq(AccountRealm.USER), eq(AuditEventType.LOGIN_INACTIVE), eq("pending"), eq(15L),
+                isNull(), eq("10.0.0.3"));
+        verify(audit, never()).record(any(), eq(AuditEventType.LOGIN_SUCCESS), any(), any(), any(), any());
+    }
+
+    @Test
+    void inactiveCheckRunsExactlyOneBcryptComparison() {
+        user(16L, "pending", "user-pass", false);
+
+        assertThatThrownBy(() -> service.login(AccountRealm.USER, "pending", "user-pass", null))
+                .isInstanceOf(AccountInactiveException.class);
+
+        verify(encoder, org.mockito.Mockito.times(1)).matches(eq("user-pass"), anyString());
+    }
+
+    @Test
+    void lockIsCheckedBeforeTheInactiveCheck() {
+        user(17L, "pending", "user-pass", false);
+        when(attempts.acquire(AccountRealm.USER, "pending")).thenReturn(Duration.ofMinutes(10));
+
+        assertThatThrownBy(() -> service.login(AccountRealm.USER, "pending", "user-pass", null))
+                .isInstanceOf(com.example.usermanagement.auth.AccountLockedException.class);
+        verify(encoder, never()).matches(eq("user-pass"), anyString());
+    }
+
+    @Test
+    void userPasswordOver72BytesFailsGenerically() {
+        user(18L, "carol", "user-pass", true);
+
+        assertThat(catchMessage(() -> service.login(AccountRealm.USER, "carol", "đ".repeat(40), null)))
+                .isEqualTo(InvalidCredentialsException.MESSAGE);
+    }
+
+    @Test
+    void adminRealmNeverRevealsInactiveStatus() {
+        admins.add(new AuthAccount(8L, "retired", null, encoder.encode("correct-pass"), false));
+
+        assertThat(catchMessage(() -> service.login(AccountRealm.ADMIN, "retired", "correct-pass", null)))
+                .isEqualTo(InvalidCredentialsException.MESSAGE);
     }
 
     private static String catchMessage(Runnable r) {

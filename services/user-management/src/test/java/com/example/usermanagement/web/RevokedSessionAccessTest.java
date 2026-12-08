@@ -12,6 +12,7 @@ import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.ServiceUnavailableException;
 import com.example.usermanagement.auth.SessionRevocationService;
 import com.example.usermanagement.auth.TokenService;
+import com.example.usermanagement.auth.UserAuthController;
 import com.example.usermanagement.auth.TokenService.TokenPair;
 import com.example.usermanagement.support.TestJwt;
 import org.junit.jupiter.api.AfterEach;
@@ -25,7 +26,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** T045: an access token whose session was revoked is rejected on every /admin/** request. */
-@WebMvcTest(controllers = AdminAuthController.class, properties = "auth.jwt.secret=" + TestJwt.SECRET)
+@WebMvcTest(controllers = {AdminAuthController.class, UserAuthController.class}, properties = "auth.jwt.secret=" + TestJwt.SECRET)
 @Import(WebTestConfig.class)
 class RevokedSessionAccessTest {
 
@@ -68,6 +69,20 @@ class RevokedSessionAccessTest {
         mvc.perform(get("/admin/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + pair.accessToken().value()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn"));
+    }
+
+    @Test
+    void revokedUserSessionIs401OnThePortal() throws Exception {
+        when(authService.currentAccount(AccountRealm.USER, 2L))
+                .thenReturn(new AuthAccount(2L, "alice", "Alice", "$2a$10$x", true));
+        TokenPair pair = tokens.issueForLogin(AccountRealm.USER, 2L);
+
+        mvc.perform(get("/portal/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + pair.accessToken().value()))
+                .andExpect(status().isOk());
+
+        when(revocations.isSessionRevoked(pair.sessionId())).thenReturn(true);
+        mvc.perform(get("/portal/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + pair.accessToken().value()))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

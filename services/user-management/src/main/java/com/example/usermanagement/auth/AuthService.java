@@ -68,11 +68,21 @@ public class AuthService {
             fail(realm, username, null, ip);
         }
         AuthAccount account = directory(realm).findByNormalizedUsername(username).orElse(null);
-        boolean usable = account != null && account.active() && account.passwordHash() != null;
+        // Realms that reveal inactivity (users) still check the password of an inactive account; the others
+        // treat it like an unknown username (001).
+        boolean checkable = account != null && account.passwordHash() != null
+                && (account.active() || realm.revealInactive());
         // Always run exactly one BCrypt comparison so response time does not reveal whether the account exists.
-        boolean matches = encoder.matches(password, usable ? account.passwordHash() : dummyHash);
-        if (!usable || !matches) {
+        boolean matches = encoder.matches(password, checkable ? account.passwordHash() : dummyHash);
+        if (!checkable || !matches) {
             fail(realm, username, account == null ? null : account.id(), ip);
+        }
+        if (!account.active()) {
+            // 002 research U3: the caller proved the password, so tell them the account is not activated and
+            // clear the failure counter; no session is started.
+            attempts.recordSuccess(realm, username);
+            audit.record(realm, AuditEventType.LOGIN_INACTIVE, username, account.id(), null, ip);
+            throw new AccountInactiveException();
         }
         attempts.recordSuccess(realm, username);
         TokenPair pair = tokens.issueForLogin(realm, account.id());

@@ -110,22 +110,22 @@ description: "Task list for User Portal Login"
 **Independent Test**: quickstart scenario 1.
 
 ### Tests first
-- [ ] T022 [P] [US1] Write failing realm-`USER` cases in `BT/unit/AuthServiceLoginTest.java`:
+- [X] T022 [P] [US1] Write failing realm-`USER` cases in `BT/unit/AuthServiceLoginTest.java`:
   - Active user → session with role USER.
   - Unknown username, wrong password, or NULL data-model.md `users.password` → `InvalidCredentialsException` with exactly one BCrypt comparison each.
   - Inactive user with the wrong password → generic error and the failure is counted.
   - Inactive user with the correct password → `AccountInactiveException`, no token, counter reset, audit `LOGIN_INACTIVE` with `account_type=USER`.
   - Any data-model.md `users.status` other than `ACTIVE` counts as inactive.
   - Password over 72 bytes → generic failure.
-- [ ] T023 [P] [US1] Write failing MockMvc tests in `BT/web/UserLoginControllerTest.java` for `POST /portal/login`:
+- [X] T023 [P] [US1] Write failing MockMvc tests in `BT/web/UserLoginControllerTest.java` for `POST /portal/login`:
   - 200 with the contract `AuthResponse` shape and no password hash anywhere.
   - `Set-Cookie: user_refresh` with `HttpOnly; Secure; SameSite=Strict; Path=/portal`.
   - 401 with an identical body for unknown username and wrong password.
   - 403 `{"error":"Tài khoản chưa được kích hoạt"}` with no `Set-Cookie`.
   - 400 for an empty field or a password over 72 bytes.
   - 503 when Redis is down.
-- [ ] T024 [P] [US1] Write a failing Testcontainers flow in `BT/integration/UserLoginFlowIT.java`: seed users (active, inactive, NULL password) through the legacy schema, log in through `/portal/login`, then `GET /portal/me` returns the contract `UserProfile`. Audit rows have `account_type=USER`. A username differing only in letter case and surrounding spaces (e.g. `" Alice "` for `alice`) signs in to the same account (spec edge case; real MySQL collation).
-- [ ] T025 [P] [US1] Port and adapt the failing Vitest specs:
+- [X] T024 [P] [US1] Write a failing Testcontainers flow in `BT/integration/UserLoginFlowIT.java`: seed users (active, inactive, NULL password) through the legacy schema, log in through `/portal/login`, then `GET /portal/me` returns the contract `UserProfile`. Audit rows have `account_type=USER`. A username differing only in letter case and surrounding spaces (e.g. `" Alice "` for `alice`) signs in to the same account (spec edge case; real MySQL collation).
+- [X] T025 [P] [US1] Port and adapt the failing Vitest specs:
   - `FE/tests/stores/auth.spec.ts`: login posts to `/portal/login` and stores the session. Error kinds are `invalid` (401), `inactive` (403, message "Tài khoản chưa được kích hoạt"), `bad-request`, `unavailable`.
   - `FE/tests/pages/login.spec.ts`:
     - The Vuexy page renders the username and password fields, with no remember-me, social buttons, sign-up link or forgot-password link.
@@ -135,11 +135,11 @@ description: "Task list for User Portal Login"
     - Success redirects to a safe `?to=` target or to `/`.
 
 ### Implementation
-- [ ] T026 [US1] Add `AccountInactiveException` (Vietnamese message) and map it to 403 `{"error": …}` in `BE/auth/AccountInactiveException.java` and `BE/error/GlobalExceptionHandler.java`.
-- [ ] T027 [US1] Implement the realm `USER` login path in `BE/auth/AuthService.java`: lock check first; one BCrypt comparison; then, when the password matches and the account is inactive and `realm.revealInactive()`, reset the counter, audit, and throw `AccountInactiveException` (research U3). T022 must pass.
-- [ ] T028 [US1] Add `UserProfile` (`of(User)`, role `USER`, no hash) and `UserAuthResponse` in `BE/auth/dto/`. Add `UserAuthController` with `POST /portal/login` and `GET /portal/me` (active user only, otherwise 401) in `BE/auth/UserAuthController.java`. Permit `POST /portal/login` in `BE/config/SecurityConfig.java`. `/portal/me` needs the T033 rule: implement T033 before finishing T024, as in 001. T023 must pass.
-- [ ] T029 [US1] Implement store `login()` and `LOGIN_MESSAGES.inactive`, with 403 → `inactive`, in `FE/src/stores/auth.ts`. T025 store specs must pass.
-- [ ] T030 [US1] Build `FE/src/pages/login.vue` from the Vuexy auth-v2 login, adapted from `AP/src/pages/login.vue`:
+- [X] T026 [US1] Add `AccountInactiveException` (Vietnamese message) and map it to 403 `{"error": …}` in `BE/auth/AccountInactiveException.java` and `BE/error/GlobalExceptionHandler.java`.
+- [X] T027 [US1] Implement the realm `USER` login path in `BE/auth/AuthService.java`: lock check first; one BCrypt comparison; then, when the password matches and the account is inactive and `realm.revealInactive()`, reset the counter, audit, and throw `AccountInactiveException` (research U3). T022 must pass.
+- [X] T028 [US1] Add `UserProfile` (`of(User)`, role `USER`, no hash) and `UserAuthResponse` in `BE/auth/dto/`. Add `UserAuthController` with `POST /portal/login` and `GET /portal/me` (active user only, otherwise 401) in `BE/auth/UserAuthController.java`. Permit `POST /portal/login` in `BE/config/SecurityConfig.java`. `/portal/me` needs the T033 rule: implement T033 before finishing T024, as in 001. T023 must pass.
+- [X] T029 [US1] Implement store `login()` and `LOGIN_MESSAGES.inactive`, with 403 → `inactive`, in `FE/src/stores/auth.ts`. T025 store specs must pass.
+- [X] T030 [US1] Build `FE/src/pages/login.vue` from the Vuexy auth-v2 login, adapted from `AP/src/pages/login.vue`:
   - Username and password fields, show/hide password, Vietnamese labels.
   - Remember-me, social login, sign-up and forgot-password links removed.
   - `meta: { public: true, layout: 'blank' }`.
@@ -158,21 +158,21 @@ description: "Task list for User Portal Login"
 **Independent Test**: quickstart scenario 5.
 
 ### Tests first
-- [ ] T031 [P] [US5] Write failing cases in `BT/web/SecurityRulesTest.java` (and `BT/web/RevokedSessionAccessTest.java` for revoked user sessions):
+- [X] T031 [P] [US5] Write failing cases in `BT/web/SecurityRulesTest.java` (and `BT/web/RevokedSessionAccessTest.java` for revoked user sessions):
   - `/portal/login` and `/portal/refresh` are public.
   - Other `/portal/**` paths: no token → 401, admin token → 403, user token → 200.
   - User token on `/admin/me` → 403.
   - Unknown paths are denied.
   - A revoked user `sid` → 401.
-- [ ] T032 [P] [US5] Port `AP/tests/plugins/guards.spec.ts` to `FE/tests/plugins/guards.spec.ts` using `isUser`. Cover:
+- [X] T032 [P] [US5] Port `AP/tests/plugins/guards.spec.ts` to `FE/tests/plugins/guards.spec.ts` using `isUser`. Cover:
   - Signed out → `/login?to=<path>`.
   - Non-USER profile → session cleared and `/login?denied=1`.
   - A signed-in user opening `/login` → safe `to` or `/`.
   - `safeRedirect` rejects `//host` and backslashes.
 
 ### Implementation
-- [ ] T033 [US5] Add `/portal/**` → `hasRole('USER')` next to the admin rule, keep `anyRequest().denyAll()`, in `BE/config/SecurityConfig.java` (the filter already sets `ROLE_<role>` since T018). T031 must pass.
-- [ ] T034 [US5] Implement the guard:
+- [X] T033 [US5] Add `/portal/**` → `hasRole('USER')` next to the admin rule, keep `anyRequest().denyAll()`, in `BE/config/SecurityConfig.java` (the filter already sets `ROLE_<role>` since T018). T031 must pass.
+- [X] T034 [US5] Implement the guard:
   - Add `isUser` to `FE/src/stores/auth.ts`.
   - Port `AP/src/plugins/1.router/guards.ts` to `FE/src/plugins/1.router/guards.ts`.
   - Register it in `FE/src/plugins/1.router/index.ts`.

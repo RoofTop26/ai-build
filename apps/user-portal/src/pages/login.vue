@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AuthProvider from '@/views/pages/authentication/AuthProvider.vue'
+import type { VForm } from 'vuetify/components/VForm'
 import { useGenerateImageVariant } from '@core/composable/useGenerateImageVariant'
 import authV2LoginIllustrationBorderedDark from '@images/pages/auth-v2-login-illustration-bordered-dark.png'
 import authV2LoginIllustrationBorderedLight from '@images/pages/auth-v2-login-illustration-bordered-light.png'
@@ -9,6 +9,8 @@ import authV2MaskDark from '@images/pages/misc-mask-dark.png'
 import authV2MaskLight from '@images/pages/misc-mask-light.png'
 import { VNodeRenderer } from '@layouts/components/VNodeRenderer'
 import { themeConfig } from '@themeConfig'
+import { safeRedirect } from '@/plugins/1.router/guards'
+import { LOGIN_MESSAGES, LoginError, useAuthStore } from '@/stores/auth'
 
 definePage({
   meta: {
@@ -17,13 +19,50 @@ definePage({
   },
 })
 
-const form = ref({
-  email: '',
-  password: '',
-  remember: false,
-})
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
 
+const refVForm = ref<VForm>()
+const form = ref({ username: '', password: '' })
 const isPasswordVisible = ref(false)
+const isSubmitting = ref(false)
+
+const NOTICES = {
+  denied: 'Bạn không có quyền truy cập. Vui lòng đăng nhập bằng tài khoản người dùng',
+} as const
+
+const errorMessage = ref<string | null>(route.query.denied ? NOTICES.denied : null)
+
+const rules = {
+  username: [(v: string) => !!v?.trim() || 'Vui lòng nhập tên đăng nhập'],
+  password: [(v: string) => !!v || 'Vui lòng nhập mật khẩu'],
+}
+
+const alertMessage = computed(() => errorMessage.value)
+
+async function onSubmit() {
+  // FR-002: one user action sends one request
+  if (isSubmitting.value)
+    return
+
+  const validation = await refVForm.value?.validate()
+  if (!validation?.valid)
+    return
+
+  isSubmitting.value = true
+  errorMessage.value = null
+  try {
+    await auth.login(form.value.username.trim(), form.value.password)
+    await router.replace(safeRedirect(route.query.to))
+  }
+  catch (error) {
+    errorMessage.value = error instanceof LoginError ? error.message : LOGIN_MESSAGES.unavailable
+  }
+  finally {
+    isSubmitting.value = false
+  }
+}
 
 const authThemeImg = useGenerateImageVariant(
   authV2LoginIllustrationLight,
@@ -87,23 +126,37 @@ const authThemeMask = useGenerateImageVariant(authV2MaskLight, authV2MaskDark)
       >
         <VCardText>
           <h4 class="text-h4 mb-1">
-            Welcome to <span class="text-capitalize">{{ themeConfig.app.title }}</span>! 👋🏻
+            Đăng nhập
           </h4>
           <p class="mb-0">
-            Please sign-in to your account and start the adventure
+            Chào mừng bạn quay lại! Vui lòng đăng nhập vào tài khoản của bạn
           </p>
         </VCardText>
         <VCardText>
-          <VForm @submit.prevent="() => {}">
+          <VAlert
+            v-if="alertMessage"
+            type="error"
+            variant="tonal"
+            class="mb-6"
+            role="alert"
+          >
+            {{ alertMessage }}
+          </VAlert>
+          <VForm
+            ref="refVForm"
+            @submit.prevent="onSubmit"
+          >
             <VRow>
-              <!-- email -->
+              <!-- username -->
               <VCol cols="12">
                 <AppTextField
-                  v-model="form.email"
+                  v-model="form.username"
                   autofocus
-                  label="Email or Username"
-                  type="email"
-                  placeholder="johndoe@email.com"
+                  name="username"
+                  label="Tên đăng nhập"
+                  placeholder="Tên đăng nhập của bạn"
+                  autocomplete="username"
+                  :rules="rules.username"
                 />
               </VCol>
 
@@ -111,66 +164,25 @@ const authThemeMask = useGenerateImageVariant(authV2MaskLight, authV2MaskDark)
               <VCol cols="12">
                 <AppTextField
                   v-model="form.password"
-                  label="Password"
+                  name="password"
+                  label="Mật khẩu"
                   placeholder="············"
                   :type="isPasswordVisible ? 'text' : 'password'"
-                  autocomplete="password"
+                  autocomplete="current-password"
+                  :rules="rules.password"
                   :append-inner-icon="isPasswordVisible ? 'tabler-eye-off' : 'tabler-eye'"
                   @click:append-inner="isPasswordVisible = !isPasswordVisible"
                 />
 
-                <div class="d-flex align-center flex-wrap justify-space-between my-6">
-                  <VCheckbox
-                    v-model="form.remember"
-                    label="Remember me"
-                  />
-                  <a
-                    class="text-primary"
-                    href="javascript:void(0)"
-                  >
-                    Forgot Password?
-                  </a>
-                </div>
-
                 <VBtn
                   block
                   type="submit"
+                  class="mt-6"
+                  :loading="isSubmitting"
+                  :disabled="isSubmitting"
                 >
-                  Login
+                  Đăng nhập
                 </VBtn>
-              </VCol>
-
-              <!-- create account -->
-              <VCol
-                cols="12"
-                class="text-body-1 text-center"
-              >
-                <span class="d-inline-block">
-                  New on our platform?
-                </span>
-                <a
-                  class="text-primary ms-1 d-inline-block text-body-1"
-                  href="javascript:void(0)"
-                >
-                  Create an account
-                </a>
-              </VCol>
-
-              <VCol
-                cols="12"
-                class="d-flex align-center"
-              >
-                <VDivider />
-                <span class="mx-4">or</span>
-                <VDivider />
-              </VCol>
-
-              <!-- auth providers -->
-              <VCol
-                cols="12"
-                class="text-center"
-              >
-                <AuthProvider />
               </VCol>
             </VRow>
           </VForm>
