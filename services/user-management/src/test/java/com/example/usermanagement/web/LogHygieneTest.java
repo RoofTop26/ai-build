@@ -15,6 +15,12 @@ import com.example.usermanagement.audit.AuditService;
 import com.example.usermanagement.auth.AdminAuthController;
 import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.LoginAttemptService;
+import com.example.usermanagement.auth.UserAuthController;
+import com.example.usermanagement.user.User;
+import com.example.usermanagement.user.UserAccountDirectory;
+import com.example.usermanagement.user.UserRepository;
+import com.example.usermanagement.user.UserStatus;
+import org.springframework.beans.BeanUtils;
 import com.example.usermanagement.support.AuthFlow;
 import com.example.usermanagement.support.TestJwt;
 import java.io.IOException;
@@ -38,11 +44,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** T055: no System.out, and no passwords, hashes or tokens in the logs, even at DEBUG level. */
+/**
+ * T055 (001) and T049 (002): no System.out, and no passwords, hashes or tokens in the logs, even at DEBUG level, for
+ * both portals.
+ */
 @ExtendWith(OutputCaptureExtension.class)
-@WebMvcTest(controllers = AdminAuthController.class, properties = {
+@WebMvcTest(controllers = {AdminAuthController.class, UserAuthController.class}, properties = {
         "auth.jwt.secret=" + TestJwt.SECRET, "logging.level.root=DEBUG"})
-@Import({WebTestConfig.class, AuthService.class, AdminAccountDirectory.class})
+@Import({WebTestConfig.class, AuthService.class, AdminAccountDirectory.class, UserAccountDirectory.class})
 class LogHygieneTest {
 
     private static final String PASSWORD = "Sup3r-Secret-Pa55";
@@ -56,6 +65,9 @@ class LogHygieneTest {
 
     @MockitoBean
     AdminRepository admins;
+
+    @MockitoBean
+    UserRepository users;
 
     @MockitoBean
     AuditService audit;
@@ -101,6 +113,60 @@ class LogHygieneTest {
                 .doesNotContain(session.refreshToken())
                 .doesNotContain(renewed.accessToken())
                 .doesNotContain(renewed.refreshToken());
+    }
+
+    @Test
+    void userPortalFlowsLogNoSecrets(CapturedOutput output) throws Exception {
+        String hash = encoder.encode(PASSWORD);
+        User alice = user(7L, "alice", hash, UserStatus.ACTIVE);
+        when(users.findByNormalizedUsername("alice")).thenReturn(Optional.of(alice));
+        when(users.findById(7L)).thenReturn(Optional.of(alice));
+        when(users.findByNormalizedUsername("pending"))
+                .thenReturn(Optional.of(user(8L, "pending", hash, UserStatus.INACTIVE)));
+        when(attempts.acquire(eq(AccountRealm.USER), anyString())).thenReturn(Duration.ZERO);
+        when(attempts.recordFailure(eq(AccountRealm.USER), anyString())).thenReturn(Duration.ZERO);
+        AuthFlow flow = AuthFlow.user(mvc);
+
+        AuthFlow.Session session = flow.login("alice", PASSWORD);
+        mvc.perform(post("/portal/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"wrong-" + PASSWORD + "\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/portal/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"pending\",\"password\":\"" + PASSWORD + "\"}"))
+                .andExpect(status().isForbidden());
+        AuthFlow.Session renewed = flow.sessionOf(flow.refresh(session.refreshToken())
+                .andExpect(status().isOk()).andReturn().getResponse());
+        flow.me(renewed.accessToken()).andExpect(status().isOk());
+        flow.logout(renewed.accessToken(), renewed.refreshToken()).andExpect(status().isNoContent());
+        flow.refresh("not-a-token-" + session.refreshToken()).andExpect(status().isUnauthorized());
+
+        assertThat(output.getAll())
+                .doesNotContain(PASSWORD)
+                .doesNotContain(hash)
+                .doesNotContain(session.accessToken())
+                .doesNotContain(session.refreshToken())
+                .doesNotContain(renewed.accessToken())
+                .doesNotContain(renewed.refreshToken());
+    }
+
+    /** Plain reflection: ReflectionTestUtils logs the values it sets at DEBUG, which would put the hash in the log. */
+    private static User user(long id, String username, String hash, UserStatus status) {
+        User u = BeanUtils.instantiateClass(User.class);
+        set(u, "id", id);
+        set(u, "username", username);
+        set(u, "password", hash);
+        set(u, "status", status);
+        return u;
+    }
+
+    private static void set(Object target, String name, Object value) {
+        try {
+            java.lang.reflect.Field field = target.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(target, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static String read(Path p) {

@@ -216,15 +216,15 @@ description: "Task list for User Portal Login"
 **Independent Test**: quickstart scenario 3.
 
 ### Tests first
-- [ ] T040 [P] [US3] Write a failing Testcontainers test in `BT/integration/UserRefreshFlowIT.java` for `/portal/refresh`:
+- [X] T040 [P] [US3] Write a failing Testcontainers test in `BT/integration/UserRefreshFlowIT.java` for `/portal/refresh`:
   - Rotates the token and cookie, and requires `X-Requested-With: user-portal`.
   - Reuse within 10 s → 401 with the session kept. Later reuse → session revoked.
   - User set to `INACTIVE` → 401, session revoked and cookie cleared.
   - Every refused renewal is audited as `REFRESH_FAILURE` (or `REFRESH_REUSE` for late reuse) with `account_type=USER` (FR-017).
   - An admin refresh token sent to `/portal/refresh` → 401, and a user refresh token sent to `/admin/refresh` → 401 (research U2).
   - The 24 h absolute cap holds (test clock).
-- [ ] T041 [P] [US3] Add a realm `USER` case in `BT/integration/SessionLifetimeIT.java`: 8 h of simulated activity with renewals causes zero forced re-logins (SC-004), and after 24 h re-login is required.
-- [ ] T042 [P] [US3] Port `AP/tests/stores/auth-refresh.spec.ts` to `FE/tests/stores/auth-refresh.spec.ts`:
+- [X] T041 [P] [US3] Add a realm `USER` case in `BT/integration/SessionLifetimeIT.java`: 8 h of simulated activity with renewals causes zero forced re-logins (SC-004), and after 24 h re-login is required.
+- [X] T042 [P] [US3] Port `AP/tests/stores/auth-refresh.spec.ts` to `FE/tests/stores/auth-refresh.spec.ts`:
   - `init()` restores the session from the cookie.
   - The renewal timer fires 60 s before expiry.
   - Concurrent refreshes share one request.
@@ -232,8 +232,8 @@ description: "Task list for User Portal Login"
   - When the session ends, the handler sends the user to `/login?expired=1&to=…`.
 
 ### Implementation
-- [ ] T043 [US3] Add `POST /portal/refresh` (header check, realm `USER`) to `BE/auth/UserAuthController.java` and permit it in `BE/config/SecurityConfig.java`. In `BE/auth/AuthService.java`, refresh rejects a token whose `role` differs from the realm, and revokes the session when the account is not active. T040 and T041 must pass.
-- [ ] T044 [US3] Wire the session-ended notice ("phiên đăng nhập đã kết thúc") on `?expired=1` in `FE/src/pages/login.vue`, and the renewal in `FE/src/stores/auth.ts`. T042 must pass.
+- [X] T043 [US3] Add `POST /portal/refresh` (header check, realm `USER`) to `BE/auth/UserAuthController.java` and permit it in `BE/config/SecurityConfig.java`. In `BE/auth/AuthService.java`, refresh rejects a token whose `role` differs from the realm, and revokes the session when the account is not active. T040 and T041 must pass.
+- [X] T044 [US3] Wire the session-ended notice ("phiên đăng nhập đã kết thúc") on `?expired=1` in `FE/src/pages/login.vue`, and the renewal in `FE/src/stores/auth.ts`. T042 must pass.
 
 **Checkpoint**: Sessions persist and renew.
 
@@ -246,21 +246,21 @@ description: "Task list for User Portal Login"
 **Independent Test**: quickstart scenario 4.
 
 ### Tests first
-- [ ] T045 [P] [US4] Write a failing Testcontainers test in `BT/integration/UserLogoutFlowIT.java` for `POST /portal/logout`:
+- [X] T045 [P] [US4] Write a failing Testcontainers test in `BT/integration/UserLogoutFlowIT.java` for `POST /portal/logout`:
   - Returns 204 and the cookie is cleared.
   - Replaying the old access and refresh tokens → 401.
   - Another user session (different `sid`) still works.
   - An admin session for the same person still works.
   - Audit `LOGOUT` with `account_type=USER`.
   - An admin token → 403.
-- [ ] T046 [P] [US4] Port `AP/tests/components/UserProfile.spec.ts` to `FE/tests/components/UserProfile.spec.ts`:
+- [X] T046 [P] [US4] Port `AP/tests/components/UserProfile.spec.ts` to `FE/tests/components/UserProfile.spec.ts`:
   - The menu shows the user's name or username.
   - Sign-out calls logout, clears the store and redirects to `/login`.
   - Local state is cleared even when the request fails.
 
 ### Implementation
-- [ ] T047 [US4] Add `POST /portal/logout` (realm `USER`, clears `user_refresh`) to `BE/auth/UserAuthController.java`. T045 must pass.
-- [ ] T048 [US4] Add the sign-out control to the Vuexy user menu (remove demo menu items that do not exist) and the store `logout()` in `FE/src/layouts/components/UserProfile.vue` and `FE/src/stores/auth.ts`. T046 must pass.
+- [X] T047 [US4] Add `POST /portal/logout` (realm `USER`, clears `user_refresh`) to `BE/auth/UserAuthController.java`. T045 must pass.
+- [X] T048 [US4] Add the sign-out control to the Vuexy user menu (remove demo menu items that do not exist) and the store `logout()` in `FE/src/layouts/components/UserProfile.vue` and `FE/src/stores/auth.ts`. T046 must pass.
 
 **Checkpoint**: All five stories are complete.
 
@@ -268,11 +268,11 @@ description: "Task list for User Portal Login"
 
 ## Phase 8: Polish & Cross-Cutting
 
-- [ ] T049 [P] Extend `BT/web/LogHygieneTest.java` and `BT/integration/TimingParityIT.java` to `/portal/login`:
+- [X] T049 [P] Extend `BT/web/LogHygieneTest.java` and `BT/integration/TimingParityIT.java` to `/portal/login`:
   - No password, token or hash appears in the logs.
   - Unknown username, wrong password, and inactive with wrong password have comparable response times (SC-002): the difference between their median response times is under 50 ms.
-- [ ] T050 [P] Document the `/portal` endpoints, `USER_CORS_ORIGIN` and the one-time admin re-login after deploy in `services/user-management/README.md`. Document port 5174, the proxy, and how to run and test in `FE/README.md`.
-- [ ] T051 Review the change against the constitution III checklist and fix any gaps:
+- [X] T050 [P] Document the `/portal` endpoints, `USER_CORS_ORIGIN` and the one-time admin re-login after deploy in `services/user-management/README.md`. Document port 5174, the proxy, and how to run and test in `FE/README.md`.
+- [X] T051 Review the change against the constitution III checklist and fix any gaps:
   - DTO-only responses.
   - Role on both token types.
   - Per-role limiter that fails closed.

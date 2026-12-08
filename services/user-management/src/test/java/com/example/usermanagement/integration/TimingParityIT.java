@@ -14,6 +14,8 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.GenericContainer;
@@ -24,7 +26,7 @@ import org.testcontainers.mysql.MySQLContainer;
 /**
  * T056 / SC-002: an unknown username and a wrong password take about the same time, so response time does not
  * reveal whether an account exists. Lockout counters are cleared between attempts so every attempt reaches the
- * password check.
+ * password check. 002 T049: the same holds on /portal/login, including an inactive user with a wrong password.
  */
 @Testcontainers
 @ActiveProfiles("dev")
@@ -52,6 +54,12 @@ class TimingParityIT {
     @Autowired
     StringRedisTemplate redis;
 
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    PasswordEncoder encoder;
+
     @Test
     void unknownUsernameAndWrongPasswordTakeSimilarTime() throws Exception {
         for (int i = 0; i < WARMUP; i++) {
@@ -74,10 +82,48 @@ class TimingParityIT {
                 .isLessThanOrEqualTo(tolerance);
     }
 
+    /** 002 SC-002 / analyze A1: the medians differ by less than 50 ms. */
+    @Test
+    void portalUnknownWrongPasswordAndInactiveTakeSimilarTime() throws Exception {
+        jdbc.update("DELETE FROM users");
+        String hash = encoder.encode("Right-Pass-1");
+        jdbc.update("INSERT INTO users (created_at, updated_at, username, password, name, status) "
+                + "VALUES (NOW(6), NOW(6), 'alice', ?, 'Alice', 'ACTIVE')", hash);
+        jdbc.update("INSERT INTO users (created_at, updated_at, username, password, name, status) "
+                + "VALUES (NOW(6), NOW(6), 'pending', ?, 'Pending', 'INACTIVE')", hash);
+
+        for (int i = 0; i < WARMUP; i++) {
+            attempt("/portal/login", "alice");
+            attempt("/portal/login", "pending");
+            attempt("/portal/login", "ghost-" + i);
+        }
+        List<Long> wrongPassword = new ArrayList<>();
+        List<Long> inactive = new ArrayList<>();
+        List<Long> unknownUser = new ArrayList<>();
+        for (int i = 0; i < SAMPLES; i++) {
+            wrongPassword.add(attempt("/portal/login", "alice"));
+            inactive.add(attempt("/portal/login", "pending"));
+            unknownUser.add(attempt("/portal/login", "nobody-" + i));
+        }
+
+        long a = median(wrongPassword);
+        long b = median(inactive);
+        long c = median(unknownUser);
+        long spread = Math.max(a, Math.max(b, c)) - Math.min(a, Math.min(b, c));
+        assertThat(spread)
+                .as("median wrong-password %d ms, inactive %d ms, unknown %d ms",
+                        a / 1_000_000, b / 1_000_000, c / 1_000_000)
+                .isLessThan(50_000_000L);
+    }
+
     private long attempt(String username) throws Exception {
+        return attempt("/admin/login", username);
+    }
+
+    private long attempt(String path, String username) throws Exception {
         clearLockout();
         long start = System.nanoTime();
-        int status = mvc.perform(post("/admin/login").contentType(MediaType.APPLICATION_JSON)
+        int status = mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"password\":\"Wrong-Pass-1\"}"))
                 .andReturn().getResponse().getStatus();
         long elapsed = System.nanoTime() - start;
@@ -86,9 +132,11 @@ class TimingParityIT {
     }
 
     private void clearLockout() {
-        Set<String> keys = redis.keys("admin-login:*");
-        if (keys != null && !keys.isEmpty()) {
-            redis.delete(keys);
+        for (String prefix : List.of("admin-login:*", "user-login:*")) {
+            Set<String> keys = redis.keys(prefix);
+            if (keys != null && !keys.isEmpty()) {
+                redis.delete(keys);
+            }
         }
     }
 
