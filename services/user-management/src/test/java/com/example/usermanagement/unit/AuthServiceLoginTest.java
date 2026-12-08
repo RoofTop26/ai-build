@@ -24,6 +24,7 @@ import com.example.usermanagement.auth.LoginAttemptService;
 import com.example.usermanagement.auth.SessionRevocationService;
 import com.example.usermanagement.auth.TokenService;
 import com.example.usermanagement.config.AuthProperties;
+import com.example.usermanagement.config.PasswordResetProperties;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
@@ -43,7 +44,8 @@ class AuthServiceLoginTest {
     private final PasswordEncoder encoder = spy(new BCryptPasswordEncoder(4));
     private final AuthProperties.Jwt jwt = new AuthProperties.Jwt("u".repeat(40), Duration.ofMinutes(15),
             Duration.ofHours(24), Duration.ofSeconds(10));
-    private final TokenService tokens = new TokenService(jwt, Clock.systemUTC());
+    private final TokenService tokens = new TokenService(jwt, new PasswordResetProperties(Duration.ofMinutes(15),
+            Duration.ofSeconds(60), 10, Duration.ofHours(1)), Clock.systemUTC());
     private final FakeDirectory admins = new FakeDirectory(AccountRealm.ADMIN);
     private final FakeDirectory users = new FakeDirectory(AccountRealm.USER);
     private AuthService service;

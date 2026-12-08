@@ -47,3 +47,9 @@ server:
   error:
     include-message: never
     include-stacktrace: never
+
+password-reset:
+  token-ttl: 15m
+  email-cooldown: 60s
+  ip-max-requests: 10
+  ip-window: 1h

@@ -6,6 +6,7 @@ import com.example.usermanagement.auth.SessionRevocationService;
 import com.example.usermanagement.auth.TokenService;
 import com.example.usermanagement.config.AuthProperties;
 import com.example.usermanagement.config.BeansConfig;
+import com.example.usermanagement.config.PasswordResetProperties;
 import com.example.usermanagement.config.SecurityConfig;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.mockito.Mockito;
@@ -15,7 +16,7 @@ import org.springframework.context.annotation.Import;
 
 /** Security + token beans for @WebMvcTest slices (no database). */
 @TestConfiguration
-@EnableConfigurationProperties(AuthProperties.class)
+@EnableConfigurationProperties({AuthProperties.class, PasswordResetProperties.class})
 @Import({SecurityConfig.class, BeansConfig.class, TokenService.class, RefreshCookieFactory.class,
         SessionResponses.class})
 public class WebTestConfig {

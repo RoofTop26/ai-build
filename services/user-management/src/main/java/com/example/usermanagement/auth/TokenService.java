@@ -1,6 +1,7 @@
 package com.example.usermanagement.auth;
 
 import com.example.usermanagement.config.AuthProperties;
+import com.example.usermanagement.config.PasswordResetProperties;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -29,13 +30,17 @@ public class TokenService {
     private static final String SID = "sid";
     private static final String ACCESS = "access";
     private static final String REFRESH = "refresh";
+    private static final String RESET = "reset";
+    private static final String PURPOSE = "purpose";
+    private static final String PWF = "pwf";
 
     private final SecretKey key;
     private final Duration accessTtl;
     private final Duration refreshTtl;
+    private final Duration resetTtl;
     private final Clock clock;
 
-    public TokenService(AuthProperties.Jwt jwt, Clock clock) {
+    public TokenService(AuthProperties.Jwt jwt, PasswordResetProperties reset, Clock clock) {
         String secret = jwt.secret();
         if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
             throw new IllegalStateException("JWT_SECRET must be at least " + MIN_SECRET_BYTES + " bytes");
@@ -43,6 +48,7 @@ public class TokenService {
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.accessTtl = jwt.accessTokenTtl();
         this.refreshTtl = jwt.refreshTokenTtl();
+        this.resetTtl = reset.tokenTtl();
         this.clock = clock;
     }
 
@@ -62,6 +68,33 @@ public class TokenService {
         IssuedToken access = sign(realm, accountId, sessionId, ACCESS, now, accessExp);
         IssuedToken refresh = sign(realm, accountId, sessionId, REFRESH, now, sessionEnd);
         return new TokenPair(access, refresh, sessionId);
+    }
+
+    /** Password-reset token bound to the account's current password fingerprint (see {@link PasswordFingerprint}). */
+    public IssuedToken issueReset(long userId, String fingerprint) {
+        Instant now = clock.instant();
+        Instant exp = now.plus(resetTtl);
+        String jti = UUID.randomUUID().toString();
+        String token = Jwts.builder()
+                .subject(Long.toString(userId))
+                .id(jti)
+                .claim(TYP, RESET)
+                .claim(PURPOSE, RESET)
+                .claim(PWF, fingerprint)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(exp))
+                .signWith(key, Jwts.SIG.HS256)
+                .compact();
+        return new IssuedToken(token, jti, exp);
+    }
+
+    public ResetClaims parseReset(String token) {
+        Claims c = parse(token, RESET);
+        if (!RESET.equals(c.get(PURPOSE, String.class))) {
+            throw new InvalidTokenException("wrong token purpose");
+        }
+        return new ResetClaims(accountId(c), required(c.get(PWF, String.class)), required(c.getId()),
+                c.getExpiration().toInstant());
     }
 
     private IssuedToken sign(AccountRealm realm, long accountId, String sessionId, String typ, Instant now,
@@ -87,7 +120,7 @@ public class TokenService {
             throw new InvalidTokenException("missing role");
         }
         return new AccessClaims(accountId(c), role, required(c.get(SID, String.class)), required(c.getId()),
-                c.getExpiration().toInstant());
+                c.getExpiration().toInstant(), issuedAt(c));
     }
 
     /** Rejects refresh tokens without a known {@code role} (e.g. issued by 001 before the claim existed). */
@@ -95,7 +128,7 @@ public class TokenService {
         Claims c = parse(token, REFRESH);
         AccountRealm realm = AccountRealm.fromRole(c.get(ROLE, String.class));
         return new RefreshClaims(accountId(c), realm, required(c.get(SID, String.class)), required(c.getId()),
-                c.getExpiration().toInstant());
+                c.getExpiration().toInstant(), issuedAt(c));
     }
 
     private Claims parse(String token, String expectedTyp) {
@@ -129,6 +162,13 @@ public class TokenService {
         }
     }
 
+    private static Instant issuedAt(Claims c) {
+        if (c.getIssuedAt() == null) {
+            throw new InvalidTokenException("missing issued-at");
+        }
+        return c.getIssuedAt().toInstant();
+    }
+
     private static String required(String value) {
         if (value == null || value.isBlank()) {
             throw new InvalidTokenException("missing claim");
@@ -150,10 +190,14 @@ public class TokenService {
     public record TokenPair(IssuedToken accessToken, IssuedToken refreshToken, String sessionId) {
     }
 
-    public record AccessClaims(long accountId, String role, String sessionId, String tokenId, Instant expiresAt) {
+    public record AccessClaims(long accountId, String role, String sessionId, String tokenId, Instant expiresAt,
+            Instant issuedAt) {
     }
 
     public record RefreshClaims(long accountId, AccountRealm realm, String sessionId, String tokenId,
-            Instant expiresAt) {
+            Instant expiresAt, Instant issuedAt) {
+    }
+
+    public record ResetClaims(long accountId, String fingerprint, String tokenId, Instant expiresAt) {
     }
 }
