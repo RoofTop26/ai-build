@@ -53,6 +53,38 @@ public class SessionRevocationService {
     }
 
     /**
+     * Ends every session of an account: tokens issued at or before now (whole seconds) are refused. The cut-off
+     * lives for the maximum session life, after which every older token has expired anyway.
+     */
+    public void revokeAllSessions(AccountRealm realm, long accountId) {
+        try {
+            redis.opsForValue().set(accountKey(realm, accountId), String.valueOf(clock.instant().getEpochSecond()),
+                    sessionLife);
+        } catch (RuntimeException e) {
+            throw new ServiceUnavailableException();
+        }
+    }
+
+    /** True when a cut-off exists for the account and the token was issued at or before it. */
+    public boolean isRevokedByCutoff(AccountRealm realm, long accountId, Instant issuedAt) {
+        String cutoff;
+        try {
+            cutoff = redis.opsForValue().get(accountKey(realm, accountId));
+        } catch (RuntimeException e) {
+            throw new ServiceUnavailableException();
+        }
+        if (cutoff == null) {
+            return false;
+        }
+        try {
+            return issuedAt.getEpochSecond() <= Long.parseLong(cutoff);
+        } catch (NumberFormatException e) {
+            // Unreadable marker: fail closed.
+            return true;
+        }
+    }
+
+    /**
      * Atomically marks a refresh token as used. Returns empty when this call is the first use (the caller may
      * rotate), or the time of the earlier rotation when the token was already used.
      */
@@ -79,6 +111,10 @@ public class SessionRevocationService {
 
     private static String sidKey(String sessionId) {
         return "revoked:sid:" + sessionId;
+    }
+
+    private static String accountKey(AccountRealm realm, long accountId) {
+        return "revoked:account:" + realm.role() + ":" + accountId;
     }
 
     private static String jtiKey(String tokenId) {

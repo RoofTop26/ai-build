@@ -3,6 +3,7 @@ package com.example.usermanagement.unit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.example.usermanagement.auth.AccountRealm;
 import com.example.usermanagement.auth.ServiceUnavailableException;
 import com.example.usermanagement.auth.SessionRevocationService;
 import com.example.usermanagement.config.AuthProperties;
@@ -99,6 +100,53 @@ class SessionRevocationServiceTest {
     void alreadyExpiredRefreshStillClaimsWithAMinimalTtl() {
         assertThat(service.claimRotation("jti-old", clock.instant().minusSeconds(5))).isEmpty();
         assertThat(service.claimRotation("jti-old", clock.instant().minusSeconds(5))).isPresent();
+    }
+
+    @Test
+    void revokeAllSessionsStoresTheCutoffInSecondsFor24Hours() {
+        service.revokeAllSessions(AccountRealm.USER, 7L);
+
+        assertThat(redis.opsForValue().get("revoked:account:USER:7"))
+                .isEqualTo(String.valueOf(clock.instant().getEpochSecond()));
+        assertThat(redis.getExpire("revoked:account:USER:7")).isBetween(Duration.ofHours(24).toSeconds() - 2,
+                Duration.ofHours(24).toSeconds());
+    }
+
+    @Test
+    void cutoffRevokesTokensIssuedAtOrBeforeItOnly() {
+        Instant now = clock.instant();
+        service.revokeAllSessions(AccountRealm.USER, 7L);
+
+        assertThat(service.isRevokedByCutoff(AccountRealm.USER, 7L, now.minusSeconds(60))).isTrue();
+        assertThat(service.isRevokedByCutoff(AccountRealm.USER, 7L, Instant.ofEpochSecond(now.getEpochSecond())))
+                .isTrue();
+        assertThat(service.isRevokedByCutoff(AccountRealm.USER, 7L, now.plusSeconds(2))).isFalse();
+    }
+
+    @Test
+    void noCutoffMeansNotRevokedAndOtherRealmOrAccountIsUnaffected() {
+        Instant now = clock.instant();
+        assertThat(service.isRevokedByCutoff(AccountRealm.USER, 7L, now.minusSeconds(60))).isFalse();
+
+        service.revokeAllSessions(AccountRealm.USER, 7L);
+
+        assertThat(service.isRevokedByCutoff(AccountRealm.ADMIN, 7L, now.minusSeconds(60))).isFalse();
+        assertThat(service.isRevokedByCutoff(AccountRealm.USER, 8L, now.minusSeconds(60))).isFalse();
+    }
+
+    @Test
+    void cutoffRedisErrorsFailClosed() {
+        LettuceConnectionFactory down = factory("localhost", 1);
+        try {
+            SessionRevocationService broken = new SessionRevocationService(new StringRedisTemplate(down), JWT, clock);
+
+            assertThatThrownBy(() -> broken.revokeAllSessions(AccountRealm.USER, 1L))
+                    .isInstanceOf(ServiceUnavailableException.class);
+            assertThatThrownBy(() -> broken.isRevokedByCutoff(AccountRealm.USER, 1L, clock.instant()))
+                    .isInstanceOf(ServiceUnavailableException.class);
+        } finally {
+            down.destroy();
+        }
     }
 
     @Test

@@ -40,7 +40,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith(BEARER)) {
             try {
                 AccessClaims claims = tokens.parseAccess(header.substring(BEARER.length()).trim());
-                if (revocations.isSessionRevoked(claims.sessionId())) {
+                if (revocations.isSessionRevoked(claims.sessionId())
+                        || revocations.isRevokedByCutoff(AccountRealm.fromRole(claims.role()), claims.accountId(),
+                                claims.issuedAt())) {
                     throw new InvalidTokenException("session revoked");
                 }
                 var auth = new UsernamePasswordAuthenticationToken(

@@ -114,6 +114,11 @@ public class AuthService {
             audit.record(realm, AuditEventType.REFRESH_FAILURE, null, claims.accountId(), sid, ip);
             throw new RefreshRejectedException(true);
         }
+        if (revocations.isRevokedByCutoff(realm, claims.accountId(), claims.issuedAt())) {
+            revocations.revokeSession(sid);
+            audit.record(realm, AuditEventType.REFRESH_FAILURE, null, claims.accountId(), sid, ip);
+            throw new RefreshRejectedException(true);
+        }
         AuthAccount account = directory(realm).findById(claims.accountId()).filter(AuthAccount::active).orElse(null);
         if (account == null) {
             revocations.revokeSession(sid);

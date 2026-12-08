@@ -15,6 +15,7 @@ import com.example.usermanagement.auth.TokenService;
 import com.example.usermanagement.auth.UserAuthController;
 import com.example.usermanagement.auth.TokenService.TokenPair;
 import com.example.usermanagement.support.TestJwt;
+import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -86,7 +87,23 @@ class RevokedSessionAccessTest {
     }
 
     @Test
-    void revocationStoreDownFailsClosedWith503() throws Exception {
+    void tokenIssuedBeforeTheAccountCutoffIs401AndOneIssuedAfterIs200() throws Exception {
+        when(authService.currentAccount(AccountRealm.USER, 2L))
+                .thenReturn(new AuthAccount(2L, "alice", "Alice", "$2a$10$x", true));
+        TokenPair pair = tokens.issueForLogin(AccountRealm.USER, 2L);
+        Instant iat = tokens.parseAccess(pair.accessToken().value()).issuedAt();
+
+        when(revocations.isRevokedByCutoff(AccountRealm.USER, 2L, iat)).thenReturn(true);
+        mvc.perform(get("/portal/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + pair.accessToken().value()))
+                .andExpect(status().isUnauthorized());
+
+        when(revocations.isRevokedByCutoff(AccountRealm.USER, 2L, iat)).thenReturn(false);
+        mvc.perform(get("/portal/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + pair.accessToken().value()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void revocationStoreDownFailsClosedWith503()throws Exception {
         TokenPair pair = session();
         when(revocations.isSessionRevoked(pair.sessionId())).thenThrow(new ServiceUnavailableException());
 
