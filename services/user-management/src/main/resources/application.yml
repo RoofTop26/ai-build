@@ -36,7 +36,9 @@ auth:
     max-attempts: 5
     lock-duration: 15m
   cors:
-    allowed-origin: ${ADMIN_CORS_ORIGIN:http://localhost:5173}
+    allowed-origins:
+      - ${ADMIN_CORS_ORIGIN:http://localhost:5173}
+      - ${USER_CORS_ORIGIN:http://localhost:5174}
   bootstrap:
     username: ${ADMIN_USERNAME:}
     password: ${ADMIN_PASSWORD:}

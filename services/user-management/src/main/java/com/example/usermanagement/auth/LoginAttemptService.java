@@ -9,8 +9,9 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 
 /**
- * Failed sign-in counting and temporary lock (research R5), kept in Redis under
- * {@code admin-login:fail:<username>} and {@code admin-login:lock:<username>}.
+ * Failed sign-in counting and temporary lock (research R5), kept in Redis per realm under
+ * {@code <prefix>:fail:<username>} and {@code <prefix>:lock:<username>}, prefix {@code admin-login} or
+ * {@code user-login} (002 research U4), so the two portals never share a counter.
  *
  * <p>Each attempt is reserved atomically before the password is checked ({@link #acquire}), so concurrent
  * requests can never run more than {@code maxAttempts} checks per lock period. Any Redis error fails closed
@@ -59,29 +60,30 @@ public class LoginAttemptService {
     }
 
     /** Reserves one attempt. Returns {@link Duration#ZERO} if it may proceed, otherwise the remaining lock. */
-    public Duration acquire(String username) {
-        return run(ACQUIRE, username);
+    public Duration acquire(AccountRealm realm, String username) {
+        return run(ACQUIRE, realm, username);
     }
 
     /** Records a failed attempt. Returns the lock period if this failure reached the limit, else ZERO. */
-    public Duration recordFailure(String username) {
-        return run(FAIL, username);
+    public Duration recordFailure(AccountRealm realm, String username) {
+        return run(FAIL, realm, username);
     }
 
     /** Clears the failure counter after a successful sign-in. */
-    public void recordSuccess(String username) {
+    public void recordSuccess(AccountRealm realm, String username) {
         try {
-            redis.delete(failKey(normalize(username)));
+            redis.delete(failKey(realm, normalize(username)));
         } catch (RuntimeException e) {
             throw new ServiceUnavailableException();
         }
     }
 
-    private Duration run(RedisScript<Long> script, String username) {
+    private Duration run(RedisScript<Long> script, AccountRealm realm, String username) {
         String user = normalize(username);
         Long millis;
         try {
-            millis = redis.execute(script, List.of(failKey(user), lockKey(user)), maxAttempts, lockMillis);
+            millis = redis.execute(script, List.of(failKey(realm, user), lockKey(realm, user)), maxAttempts,
+                    lockMillis);
         } catch (RuntimeException e) {
             throw new ServiceUnavailableException();
         }
@@ -91,12 +93,12 @@ public class LoginAttemptService {
         return Duration.ofMillis(millis);
     }
 
-    private static String failKey(String username) {
-        return "admin-login:fail:" + username;
+    private static String failKey(AccountRealm realm, String username) {
+        return realm.lockoutKeyPrefix() + ":fail:" + username;
     }
 
-    private static String lockKey(String username) {
-        return "admin-login:lock:" + username;
+    private static String lockKey(AccountRealm realm, String username) {
+        return realm.lockoutKeyPrefix() + ":lock:" + username;
     }
 
     private static String normalize(String username) {

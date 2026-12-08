@@ -16,13 +16,13 @@ import org.springframework.stereotype.Service;
 
 /**
  * Issues and verifies JWTs (research R1, data-model.md "Token claims").
- * Access: sub, role, sid, jti, typ=access. Refresh: sub, sid, jti, typ=refresh; its expiry is fixed at
- * login and kept across rotations (absolute session cap).
+ * Access: sub, role, sid, jti, typ=access. Refresh: sub, role, sid, jti, typ=refresh; its expiry is fixed at
+ * login and kept across rotations (absolute session cap). {@code sub} is the account id within the realm named by
+ * {@code role} (002 research U2), so a token of one portal is never accepted by the other.
  */
 @Service
 public class TokenService {
 
-    public static final String ROLE_ADMIN = "ADMIN";
     static final int MIN_SECRET_BYTES = 32;
     private static final String TYP = "typ";
     private static final String ROLE = "role";
@@ -46,37 +46,38 @@ public class TokenService {
         this.clock = clock;
     }
 
-    /** Starts a new session for the admin. */
-    public TokenPair issueForLogin(long adminId) {
+    /** Starts a new session for an account of the given realm. */
+    public TokenPair issueForLogin(AccountRealm realm, long accountId) {
         Instant now = clock.instant();
-        return issue(adminId, UUID.randomUUID().toString(), now, now.plus(refreshTtl));
+        return issue(realm, accountId, UUID.randomUUID().toString(), now, now.plus(refreshTtl));
     }
 
-    /** New pair for the same session; refresh expiry stays the original absolute cap. */
+    /** New pair for the same session and realm; refresh expiry stays the original absolute cap. */
     public TokenPair rotate(RefreshClaims current) {
-        return issue(current.adminId(), current.sessionId(), clock.instant(), current.expiresAt());
+        return issue(current.realm(), current.accountId(), current.sessionId(), clock.instant(), current.expiresAt());
     }
 
-    private TokenPair issue(long adminId, String sessionId, Instant now, Instant sessionEnd) {
+    private TokenPair issue(AccountRealm realm, long accountId, String sessionId, Instant now, Instant sessionEnd) {
         Instant accessExp = min(now.plus(accessTtl), sessionEnd);
-        IssuedToken access = sign(adminId, sessionId, ACCESS, now, accessExp);
-        IssuedToken refresh = sign(adminId, sessionId, REFRESH, now, sessionEnd);
+        IssuedToken access = sign(realm, accountId, sessionId, ACCESS, now, accessExp);
+        IssuedToken refresh = sign(realm, accountId, sessionId, REFRESH, now, sessionEnd);
         return new TokenPair(access, refresh, sessionId);
     }
 
-    private IssuedToken sign(long adminId, String sessionId, String typ, Instant now, Instant exp) {
+    private IssuedToken sign(AccountRealm realm, long accountId, String sessionId, String typ, Instant now,
+            Instant exp) {
         String jti = UUID.randomUUID().toString();
-        var builder = Jwts.builder()
-                .subject(Long.toString(adminId))
+        String token = Jwts.builder()
+                .subject(Long.toString(accountId))
                 .id(jti)
+                .claim(ROLE, realm.role())
                 .claim(SID, sessionId)
                 .claim(TYP, typ)
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(exp));
-        if (ACCESS.equals(typ)) {
-            builder.claim(ROLE, ROLE_ADMIN);
-        }
-        return new IssuedToken(builder.signWith(key, Jwts.SIG.HS256).compact(), jti, exp);
+                .expiration(Date.from(exp))
+                .signWith(key, Jwts.SIG.HS256)
+                .compact();
+        return new IssuedToken(token, jti, exp);
     }
 
     public AccessClaims parseAccess(String token) {
@@ -85,13 +86,15 @@ public class TokenService {
         if (role == null) {
             throw new InvalidTokenException("missing role");
         }
-        return new AccessClaims(adminId(c), role, required(c.get(SID, String.class)), required(c.getId()),
+        return new AccessClaims(accountId(c), role, required(c.get(SID, String.class)), required(c.getId()),
                 c.getExpiration().toInstant());
     }
 
+    /** Rejects refresh tokens without a known {@code role} (e.g. issued by 001 before the claim existed). */
     public RefreshClaims parseRefresh(String token) {
         Claims c = parse(token, REFRESH);
-        return new RefreshClaims(adminId(c), required(c.get(SID, String.class)), required(c.getId()),
+        AccountRealm realm = AccountRealm.fromRole(c.get(ROLE, String.class));
+        return new RefreshClaims(accountId(c), realm, required(c.get(SID, String.class)), required(c.getId()),
                 c.getExpiration().toInstant());
     }
 
@@ -118,7 +121,7 @@ public class TokenService {
         }
     }
 
-    private static long adminId(Claims c) {
+    private static long accountId(Claims c) {
         try {
             return Long.parseLong(required(c.getSubject()));
         } catch (NumberFormatException e) {
@@ -147,9 +150,10 @@ public class TokenService {
     public record TokenPair(IssuedToken accessToken, IssuedToken refreshToken, String sessionId) {
     }
 
-    public record AccessClaims(long adminId, String role, String sessionId, String tokenId, Instant expiresAt) {
+    public record AccessClaims(long accountId, String role, String sessionId, String tokenId, Instant expiresAt) {
     }
 
-    public record RefreshClaims(long adminId, String sessionId, String tokenId, Instant expiresAt) {
+    public record RefreshClaims(long accountId, AccountRealm realm, String sessionId, String tokenId,
+            Instant expiresAt) {
     }
 }

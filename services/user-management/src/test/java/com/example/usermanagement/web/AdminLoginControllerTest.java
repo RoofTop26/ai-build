@@ -14,7 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.usermanagement.admin.Admin;
+import com.example.usermanagement.auth.AccountRealm;
+import com.example.usermanagement.auth.AuthAccount;
 import com.example.usermanagement.auth.AdminAuthController;
 import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.InvalidCredentialsException;
@@ -25,7 +26,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** T022: POST /admin/login contract (contracts/admin-auth.openapi.yaml). */
@@ -45,10 +45,8 @@ class AdminLoginControllerTest {
     @MockitoBean
     AuthService authService;
 
-    private Admin admin() {
-        Admin a = new Admin("admin", HASH, true);
-        ReflectionTestUtils.setField(a, "id", 1L);
-        return a;
+    private AuthAccount admin() {
+        return new AuthAccount(1L, "admin", null, HASH, true);
     }
 
     private static String body(String username, String password) {
@@ -57,8 +55,8 @@ class AdminLoginControllerTest {
 
     @Test
     void successReturnsTokenProfileAndRefreshCookie() throws Exception {
-        when(authService.login(eq("admin"), eq("secret"), any()))
-                .thenReturn(new AuthService.LoginResult(admin(), tokens.issueForLogin(1L)));
+        when(authService.login(eq(AccountRealm.ADMIN), eq("admin"), eq("secret"), any()))
+                .thenReturn(new AuthService.LoginResult(admin(), tokens.issueForLogin(AccountRealm.ADMIN, 1L)));
 
         mvc.perform(post("/admin/login").contentType(MediaType.APPLICATION_JSON).content(body("admin", "secret")))
                 .andExpect(status().isOk())
@@ -78,7 +76,7 @@ class AdminLoginControllerTest {
 
     @Test
     void invalidCredentialsReturnGeneric401() throws Exception {
-        when(authService.login(anyString(), anyString(), any())).thenThrow(new InvalidCredentialsException());
+        when(authService.login(any(), anyString(), anyString(), any())).thenThrow(new InvalidCredentialsException());
 
         mvc.perform(post("/admin/login").contentType(MediaType.APPLICATION_JSON).content(body("admin", "wrong")))
                 .andExpect(status().isUnauthorized())
@@ -95,7 +93,7 @@ class AdminLoginControllerTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/admin/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
-        verify(authService, never()).login(anyString(), anyString(), any());
+        verify(authService, never()).login(any(), anyString(), anyString(), any());
     }
 
     @Test
@@ -104,6 +102,6 @@ class AdminLoginControllerTest {
         mvc.perform(post("/admin/login").contentType(MediaType.APPLICATION_JSON).content(body("admin", vietnamese)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").isString());
-        verify(authService, never()).login(anyString(), anyString(), any());
+        verify(authService, never()).login(any(), anyString(), anyString(), any());
     }
 }

@@ -5,7 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.usermanagement.admin.Admin;
+import com.example.usermanagement.auth.AccountRealm;
+import com.example.usermanagement.auth.AuthAccount;
 import com.example.usermanagement.auth.AdminAuthController;
 import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.ServiceUnavailableException;
@@ -21,7 +22,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** T045: an access token whose session was revoked is rejected on every /admin/** request. */
@@ -47,10 +47,9 @@ class RevokedSessionAccessTest {
     }
 
     private TokenPair session() {
-        Admin a = new Admin("admin", "$2a$10$x", true);
-        ReflectionTestUtils.setField(a, "id", 1L);
-        when(authService.currentAdmin(1L)).thenReturn(a);
-        return tokens.issueForLogin(1L);
+        when(authService.currentAccount(AccountRealm.ADMIN, 1L))
+                .thenReturn(new AuthAccount(1L, "admin", null, "$2a$10$x", true));
+        return tokens.issueForLogin(AccountRealm.ADMIN, 1L);
     }
 
     @Test

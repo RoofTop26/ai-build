@@ -97,6 +97,17 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 5000,
   },
+  server: {
+    // Dev only: own port (admin-portal uses 5173) and forward API calls to the user-management service
+    // so the refresh cookie stays same-origin.
+    port: 5174,
+    strictPort: true,
+    proxy: {
+      '/portal': {
+        target: process.env.VITE_DEV_API_TARGET || 'http://localhost:8080',
+      },
+    },
+  },
   optimizeDeps: {
     exclude: ['vuetify'],
     entries: [

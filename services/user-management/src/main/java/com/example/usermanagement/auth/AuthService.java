@@ -1,7 +1,5 @@
 package com.example.usermanagement.auth;
 
-import com.example.usermanagement.admin.Admin;
-import com.example.usermanagement.admin.AdminRepository;
 import com.example.usermanagement.audit.AuditEventType;
 import com.example.usermanagement.audit.AuditService;
 import com.example.usermanagement.auth.TokenService.RefreshClaims;
@@ -11,21 +9,25 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 /**
- * Admin sign-in (research R5, R6): generic failures, timing equalized for unknown usernames, and a
- * temporary lock after repeated failures that behaves identically for known and unknown usernames.
+ * Sign-in, renewal and sign-out for every realm (research R5, R6; 002 research U1). Generic failures, timing
+ * equalized for unknown usernames, and a temporary lock after repeated failures that behaves identically for known
+ * and unknown usernames. Accounts are read through one {@link AccountDirectory} per realm.
  */
 @Service
 public class AuthService {
 
     static final int BCRYPT_MAX_BYTES = 72;
 
-    private final AdminRepository admins;
+    private final Map<AccountRealm, AccountDirectory> directories = new EnumMap<>(AccountRealm.class);
     private final PasswordEncoder encoder;
     private final TokenService tokens;
     private final AuditService audit;
@@ -35,9 +37,14 @@ public class AuthService {
     private final Clock clock;
     private final String dummyHash;
 
-    public AuthService(AdminRepository admins, PasswordEncoder encoder, TokenService tokens, AuditService audit,
-            LoginAttemptService attempts, SessionRevocationService revocations, AuthProperties.Jwt jwt, Clock clock) {
-        this.admins = admins;
+    public AuthService(List<AccountDirectory> directories, PasswordEncoder encoder, TokenService tokens,
+            AuditService audit, LoginAttemptService attempts, SessionRevocationService revocations,
+            AuthProperties.Jwt jwt, Clock clock) {
+        for (AccountDirectory directory : directories) {
+            if (this.directories.put(directory.realm(), directory) != null) {
+                throw new IllegalStateException("two account directories for realm " + directory.realm());
+            }
+        }
         this.encoder = encoder;
         this.tokens = tokens;
         this.audit = audit;
@@ -48,86 +55,100 @@ public class AuthService {
         this.dummyHash = encoder.encode("timing-equalizer-not-a-real-password");
     }
 
-    public LoginResult login(String rawUsername, String password, String ip) {
+    public LoginResult login(AccountRealm realm, String rawUsername, String password, String ip) {
         String username = normalize(rawUsername);
         // Reserve the attempt before any lookup, so a locked identifier is refused the same way whether or not
         // the account exists, and even when the password is correct (FR-005, FR-006).
-        Duration locked = attempts.acquire(username);
+        Duration locked = attempts.acquire(realm, username);
         if (locked.isPositive()) {
-            audit.record(AuditEventType.LOCKED, username, null, null, ip);
+            audit.record(realm, AuditEventType.LOCKED, username, null, null, ip);
             throw new AccountLockedException(locked);
         }
         if (password == null || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
-            fail(username, null, ip);
+            fail(realm, username, null, ip);
         }
-        Admin admin = admins.findByNormalizedUsername(username).orElse(null);
-        boolean usable = admin != null && admin.isActive() && admin.getPassword() != null;
+        AuthAccount account = directory(realm).findByNormalizedUsername(username).orElse(null);
+        boolean usable = account != null && account.active() && account.passwordHash() != null;
         // Always run exactly one BCrypt comparison so response time does not reveal whether the account exists.
-        boolean matches = encoder.matches(password, usable ? admin.getPassword() : dummyHash);
+        boolean matches = encoder.matches(password, usable ? account.passwordHash() : dummyHash);
         if (!usable || !matches) {
-            fail(username, admin == null ? null : admin.getId(), ip);
+            fail(realm, username, account == null ? null : account.id(), ip);
         }
-        attempts.recordSuccess(username);
-        TokenPair pair = tokens.issueForLogin(admin.getId());
-        audit.record(AuditEventType.LOGIN_SUCCESS, username, admin.getId(), pair.sessionId(), ip);
-        return new LoginResult(admin, pair);
+        attempts.recordSuccess(realm, username);
+        TokenPair pair = tokens.issueForLogin(realm, account.id());
+        audit.record(realm, AuditEventType.LOGIN_SUCCESS, username, account.id(), pair.sessionId(), ip);
+        return new LoginResult(account, pair);
     }
 
     /**
-     * Rotates a refresh token (research R2, R8). A token is single-use: reuse within the grace window after its
-     * rotation is refused without ending the session (another tab may have rotated it a moment ago); later reuse
-     * is treated as theft and revokes the whole session. The session's absolute expiry is never extended.
+     * Rotates a refresh token of the given realm (research R2, R8; 002 U2). A token of another realm is refused.
+     * A token is single-use: reuse within the grace window after its rotation is refused without ending the session
+     * (another tab may have rotated it a moment ago); later reuse is treated as theft and revokes the whole session.
+     * The session's absolute expiry is never extended.
      */
-    public LoginResult refresh(String refreshToken, String ip) {
+    public LoginResult refresh(AccountRealm realm, String refreshToken, String ip) {
         RefreshClaims claims;
         try {
             claims = tokens.parseRefresh(refreshToken);
         } catch (InvalidTokenException e) {
-            audit.record(AuditEventType.REFRESH_FAILURE, null, null, null, ip);
+            audit.record(realm, AuditEventType.REFRESH_FAILURE, null, null, null, ip);
             throw new RefreshRejectedException(true);
         }
         String sid = claims.sessionId();
-        if (revocations.isSessionRevoked(sid)) {
-            audit.record(AuditEventType.REFRESH_FAILURE, null, claims.adminId(), sid, ip);
+        if (claims.realm() != realm) {
+            // Wrong portal: refuse without touching the other portal's session.
+            audit.record(realm, AuditEventType.REFRESH_FAILURE, null, null, sid, ip);
             throw new RefreshRejectedException(true);
         }
-        Admin admin = admins.findById(claims.adminId()).filter(Admin::isActive).orElse(null);
-        if (admin == null) {
+        if (revocations.isSessionRevoked(sid)) {
+            audit.record(realm, AuditEventType.REFRESH_FAILURE, null, claims.accountId(), sid, ip);
+            throw new RefreshRejectedException(true);
+        }
+        AuthAccount account = directory(realm).findById(claims.accountId()).filter(AuthAccount::active).orElse(null);
+        if (account == null) {
             revocations.revokeSession(sid);
-            audit.record(AuditEventType.REFRESH_FAILURE, null, claims.adminId(), sid, ip);
+            audit.record(realm, AuditEventType.REFRESH_FAILURE, null, claims.accountId(), sid, ip);
             throw new RefreshRejectedException(true);
         }
         Optional<Instant> rotatedAt = revocations.claimRotation(claims.tokenId(), claims.expiresAt());
         if (rotatedAt.isPresent()) {
             if (!clock.instant().isAfter(rotatedAt.get().plus(reuseGrace))) {
-                audit.record(AuditEventType.REFRESH_FAILURE, admin.getUsername(), admin.getId(), sid, ip);
+                audit.record(realm, AuditEventType.REFRESH_FAILURE, account.username(), account.id(), sid, ip);
                 throw new RefreshRejectedException(false);
             }
             revocations.revokeSession(sid);
-            audit.record(AuditEventType.REFRESH_REUSE, admin.getUsername(), admin.getId(), sid, ip);
+            audit.record(realm, AuditEventType.REFRESH_REUSE, account.username(), account.id(), sid, ip);
             throw new RefreshRejectedException(true);
         }
-        return new LoginResult(admin, tokens.rotate(claims));
+        return new LoginResult(account, tokens.rotate(claims));
     }
 
-    /** Ends the caller's session server-side; other sessions of the same admin are not affected. */
-    public void logout(AdminPrincipal principal, String ip) {
+    /** Ends the caller's session server-side; other sessions of the same account are not affected. */
+    public void logout(AccountPrincipal principal, String ip) {
         revocations.revokeSession(principal.sessionId());
-        audit.record(AuditEventType.LOGOUT, null, principal.adminId(), principal.sessionId(), ip);
+        audit.record(principal.realm(), AuditEventType.LOGOUT, null, principal.accountId(), principal.sessionId(), ip);
     }
 
-    /** Active admin for an authenticated request, or 401 if the account is gone or deactivated. */
-    public Admin currentAdmin(long adminId) {
-        return admins.findById(adminId)
-                .filter(Admin::isActive)
-                .orElseThrow(() -> new InvalidTokenException("admin not available"));
+    /** Active account for an authenticated request, or 401 if the account is gone or no longer active. */
+    public AuthAccount currentAccount(AccountRealm realm, long accountId) {
+        return directory(realm).findById(accountId)
+                .filter(AuthAccount::active)
+                .orElseThrow(() -> new InvalidTokenException("account not available"));
     }
 
-    private void fail(String username, Long adminId, String ip) {
-        Duration lock = attempts.recordFailure(username);
-        audit.record(AuditEventType.LOGIN_FAILURE, username, adminId, null, ip);
+    private AccountDirectory directory(AccountRealm realm) {
+        AccountDirectory directory = directories.get(realm);
+        if (directory == null) {
+            throw new IllegalStateException("no account directory for realm " + realm);
+        }
+        return directory;
+    }
+
+    private void fail(AccountRealm realm, String username, Long accountId, String ip) {
+        Duration lock = attempts.recordFailure(realm, username);
+        audit.record(realm, AuditEventType.LOGIN_FAILURE, username, accountId, null, ip);
         if (lock.isPositive()) {
-            audit.record(AuditEventType.LOCKED, username, adminId, null, ip);
+            audit.record(realm, AuditEventType.LOCKED, username, accountId, null, ip);
         }
         // The failure that reaches the limit still answers with the generic error; the next attempt gets 429.
         throw new InvalidCredentialsException();
@@ -137,6 +158,6 @@ public class AuthService {
         return username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
     }
 
-    public record LoginResult(Admin admin, TokenPair tokens) {
+    public record LoginResult(AuthAccount account, TokenPair tokens) {
     }
 }

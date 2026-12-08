@@ -3,6 +3,7 @@ package com.example.usermanagement.unit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.example.usermanagement.auth.AccountRealm;
 import com.example.usermanagement.auth.LoginAttemptService;
 import com.example.usermanagement.auth.ServiceUnavailableException;
 import com.example.usermanagement.config.AuthProperties;
@@ -64,8 +65,8 @@ class LoginAttemptServiceTest {
 
     /** One full failed attempt: reserve, then record the failure. */
     private Duration fail(String username) {
-        Duration locked = service.acquire(username);
-        return locked.isPositive() ? locked : service.recordFailure(username);
+        Duration locked = service.acquire(AccountRealm.ADMIN, username);
+        return locked.isPositive() ? locked : service.recordFailure(AccountRealm.ADMIN, username);
     }
 
     @Test
@@ -77,7 +78,7 @@ class LoginAttemptServiceTest {
 
         assertThat(redis.hasKey("admin-login:lock:admin")).isTrue();
         assertThat(redis.getExpire("admin-login:lock:admin")).isBetween(LOCK.toSeconds() - 2, LOCK.toSeconds());
-        assertThat(service.acquire("admin")).isPositive().isLessThanOrEqualTo(LOCK);
+        assertThat(service.acquire(AccountRealm.ADMIN, "admin")).isPositive().isLessThanOrEqualTo(LOCK);
     }
 
     @Test
@@ -86,7 +87,7 @@ class LoginAttemptServiceTest {
 
         assertThat(redis.opsForValue().get("admin-login:fail:admin")).isEqualTo("1");
         assertThat(redis.getExpire("admin-login:fail:admin")).isBetween(LOCK.toSeconds() - 2, LOCK.toSeconds());
-        assertThat(service.acquire("ADMIN")).isZero();
+        assertThat(service.acquire(AccountRealm.ADMIN, "ADMIN")).isZero();
     }
 
     @Test
@@ -95,7 +96,7 @@ class LoginAttemptServiceTest {
             fail("ghost-user");
         }
 
-        assertThat(service.acquire("ghost-user")).isPositive();
+        assertThat(service.acquire(AccountRealm.ADMIN, "ghost-user")).isPositive();
     }
 
     @Test
@@ -103,8 +104,8 @@ class LoginAttemptServiceTest {
         for (int i = 0; i < 4; i++) {
             fail("admin");
         }
-        assertThat(service.acquire("admin")).isZero();
-        service.recordSuccess("admin");
+        assertThat(service.acquire(AccountRealm.ADMIN, "admin")).isZero();
+        service.recordSuccess(AccountRealm.ADMIN, "admin");
 
         assertThat(redis.hasKey("admin-login:fail:admin")).isFalse();
         for (int i = 0; i < 4; i++) {
@@ -115,15 +116,15 @@ class LoginAttemptServiceTest {
     @Test
     void lockEndsAfterItsTtlAndCountingStartsOver() throws Exception {
         LoginAttemptService shortLock = new LoginAttemptService(redis, new AuthProperties.Lockout(2, Duration.ofSeconds(1)));
-        shortLock.acquire("admin");
-        shortLock.recordFailure("admin");
-        shortLock.acquire("admin");
-        assertThat(shortLock.recordFailure("admin")).isEqualTo(Duration.ofSeconds(1));
-        assertThat(shortLock.acquire("admin")).isPositive();
+        shortLock.acquire(AccountRealm.ADMIN, "admin");
+        shortLock.recordFailure(AccountRealm.ADMIN, "admin");
+        shortLock.acquire(AccountRealm.ADMIN, "admin");
+        assertThat(shortLock.recordFailure(AccountRealm.ADMIN, "admin")).isEqualTo(Duration.ofSeconds(1));
+        assertThat(shortLock.acquire(AccountRealm.ADMIN, "admin")).isPositive();
 
         Thread.sleep(1_300);
 
-        assertThat(shortLock.acquire("admin")).isZero();
+        assertThat(shortLock.acquire(AccountRealm.ADMIN, "admin")).isZero();
         assertThat(redis.opsForValue().get("admin-login:fail:admin")).isEqualTo("1");
     }
 
@@ -135,7 +136,7 @@ class LoginAttemptServiceTest {
         List<Future<Duration>> results = new ArrayList<>();
         Callable<Duration> attempt = () -> {
             start.await();
-            return service.acquire("admin");
+            return service.acquire(AccountRealm.ADMIN, "admin");
         };
         for (int i = 0; i < threads; i++) {
             results.add(pool.submit(attempt));
@@ -151,7 +152,7 @@ class LoginAttemptServiceTest {
         pool.shutdown();
 
         assertThat(allowed).isEqualTo(5);
-        assertThat(service.acquire("admin")).isPositive();
+        assertThat(service.acquire(AccountRealm.ADMIN, "admin")).isPositive();
     }
 
     @Test
@@ -161,11 +162,58 @@ class LoginAttemptServiceTest {
             LoginAttemptService broken = new LoginAttemptService(new StringRedisTemplate(down),
                     new AuthProperties.Lockout(5, LOCK));
 
-            assertThatThrownBy(() -> broken.acquire("admin")).isInstanceOf(ServiceUnavailableException.class);
-            assertThatThrownBy(() -> broken.recordFailure("admin")).isInstanceOf(ServiceUnavailableException.class);
-            assertThatThrownBy(() -> broken.recordSuccess("admin")).isInstanceOf(ServiceUnavailableException.class);
+            assertThatThrownBy(() -> broken.acquire(AccountRealm.ADMIN, "admin")).isInstanceOf(ServiceUnavailableException.class);
+            assertThatThrownBy(() -> broken.recordFailure(AccountRealm.ADMIN, "admin")).isInstanceOf(ServiceUnavailableException.class);
+            assertThatThrownBy(() -> broken.recordSuccess(AccountRealm.ADMIN, "admin")).isInstanceOf(ServiceUnavailableException.class);
         } finally {
             down.destroy();
         }
+    }
+
+    // 002 (research U4): user portal keys, independent of the admin portal.
+
+    private Duration failUser(String username) {
+        Duration locked = service.acquire(AccountRealm.USER, username);
+        return locked.isPositive() ? locked : service.recordFailure(AccountRealm.USER, username);
+    }
+
+    @Test
+    void userRealmUsesUserLoginKeys() {
+        failUser("  Alice ");
+
+        assertThat(redis.opsForValue().get("user-login:fail:alice")).isEqualTo("1");
+        assertThat(redis.hasKey("admin-login:fail:alice")).isFalse();
+
+        for (int i = 2; i <= 5; i++) {
+            failUser("alice");
+        }
+        assertThat(redis.hasKey("user-login:lock:alice")).isTrue();
+        assertThat(redis.hasKey("admin-login:lock:alice")).isFalse();
+    }
+
+    @Test
+    void lockInOneRealmDoesNotAffectTheOther() {
+        for (int i = 0; i < 5; i++) {
+            failUser("shared");
+        }
+        assertThat(service.acquire(AccountRealm.USER, "shared")).isPositive();
+        assertThat(service.acquire(AccountRealm.ADMIN, "shared")).isZero();
+
+        for (int i = 0; i < 5; i++) {
+            fail("other");
+        }
+        assertThat(service.acquire(AccountRealm.ADMIN, "other")).isPositive();
+        assertThat(service.acquire(AccountRealm.USER, "other")).isZero();
+    }
+
+    @Test
+    void successInOneRealmDoesNotResetTheOther() {
+        fail("both");
+        failUser("both");
+
+        service.recordSuccess(AccountRealm.USER, "both");
+
+        assertThat(redis.hasKey("user-login:fail:both")).isFalse();
+        assertThat(redis.opsForValue().get("admin-login:fail:both")).isEqualTo("1");
     }
 }

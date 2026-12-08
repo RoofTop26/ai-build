@@ -4,19 +4,19 @@ Extends [001 data model](../001-admin-login/data-model.md). Only additions and c
 
 ## MySQL
 
-Flyway: `V3__legacy_users_baseline.sql` (`CREATE TABLE IF NOT EXISTS users`, exact legacy schema; no-op on the real DB), `V4__user_auth.sql` (audit changes; unique key on `users.username` only if inspection shows it is missing).
+Flyway: `V3__legacy_users_baseline.sql` (`CREATE TABLE IF NOT EXISTS users`, exact legacy schema; no-op on the real DB), `V4__user_auth.sql` (audit changes only; `users.username` is already unique in the legacy schema).
 
 ### users (existing legacy table, reused unchanged)
-| Column | Type (to be confirmed by inspection, research U6) | Rules |
+| Column | Type (confirmed by T001, 2026-12-08; research U6) | Rules |
 |--------|------|-------|
-| id | BIGINT PK auto-increment | `sub` of user tokens |
-| username | VARCHAR(255), unique (legacy) | matched on `LOWER(TRIM(username))`; NULL never signs in |
-| password | VARCHAR(255) NULL | BCrypt hash; NULL never signs in; never serialized; input ≤ 72 bytes UTF-8 |
-| name | VARCHAR(255) | returned in `UserProfile` |
-| email | VARCHAR(255), unique (legacy) | not used by this feature |
-| dob | DATE | not used by this feature |
-| status | `ACTIVE` / `INACTIVE` (varchar or enum) | only `ACTIVE` may sign in or renew; anything else = not activated |
-| created_at, updated_at | DATETIME(6) | not used by this feature; not written |
+| id | BIGINT NOT NULL AUTO_INCREMENT PK | `sub` of user tokens |
+| username | VARCHAR(255) NULL, UNIQUE (`UKr43af9ap4edm43mmtq01oddj6`), collation utf8mb4_0900_ai_ci | matched on `LOWER(TRIM(username))`; NULL never signs in |
+| password | VARCHAR(255) NULL (all current rows BCrypt) | BCrypt hash; NULL never signs in; never serialized; input ≤ 72 bytes UTF-8 |
+| name | VARCHAR(255) NULL | returned in `UserProfile` |
+| email | VARCHAR(255) NULL, UNIQUE (`UK6dotkott2kjsp8vw4d0m25fb7`) | not used by this feature |
+| dob | DATE NULL | not used by this feature |
+| status | ENUM('ACTIVE','INACTIVE') NULL | only `ACTIVE` may sign in or renew; anything else = not activated |
+| created_at, updated_at | DATETIME(6) NOT NULL, no default | not used by this feature; not written (test seeds must set them) |
 
 The entity maps `id`, `username`, `password`, `name`, `status` (read-only use). No column is added, dropped or renamed.
 

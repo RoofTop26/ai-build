@@ -31,7 +31,7 @@ class DevAdminBootstrapTest {
         return new AuthProperties(
                 new AuthProperties.Jwt("x".repeat(40), Duration.ofMinutes(15), Duration.ofHours(24), Duration.ofSeconds(10)),
                 new AuthProperties.Lockout(5, Duration.ofMinutes(15)),
-                new AuthProperties.Cors("http://localhost:5173"),
+                new AuthProperties.Cors(java.util.List.of("http://localhost:5173")),
                 new AuthProperties.Bootstrap(username, password));
     }
 

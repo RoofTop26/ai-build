@@ -1,6 +1,7 @@
 package com.example.usermanagement.config;
 
 import java.time.Duration;
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Typed {@code auth.*} settings (see application.yml). */
@@ -15,8 +16,8 @@ public record AuthProperties(Jwt jwt, Lockout lockout, Cors cors, Bootstrap boot
     public record Lockout(int maxAttempts, Duration lockDuration) {
     }
 
-    /** Single origin allowed to call the API with credentials. */
-    public record Cors(String allowedOrigin) {
+    /** Origins allowed to call the API with credentials: the admin portal and the user portal (no wildcard). */
+    public record Cors(List<String> allowedOrigins) {
     }
 
     /** Dev-only first admin credentials ({@code ADMIN_USERNAME} / {@code ADMIN_PASSWORD}). */

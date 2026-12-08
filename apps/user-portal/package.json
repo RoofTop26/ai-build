@@ -11,7 +11,10 @@
     "lint": "eslint . -c .eslintrc.cjs --fix --ext .ts,.js,.cjs,.vue,.tsx,.jsx",
     "build:icons": "tsx src/plugins/iconify/build-icons.ts",
     "msw:init": "msw init public/ --save",
-    "postinstall": "npm run build:icons && npm run msw:init"
+    "postinstall": "npm run build:icons && npm run msw:init",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint:check": "eslint . -c .eslintrc.cjs --ext .ts,.js,.cjs,.vue,.tsx,.jsx"
   },
   "dependencies": {
     "@casl/ability": "6.7.3",
@@ -84,6 +87,7 @@
     "@typescript-eslint/parser": "7.18.0",
     "@vitejs/plugin-vue": "6.0.1",
     "@vitejs/plugin-vue-jsx": "5.1.1",
+    "@vue/test-utils": "^2.6.0",
     "eslint": "8.57.1",
     "eslint-config-airbnb-base": "15.0.0",
     "eslint-import-resolver-typescript": "3.10.1",
@@ -94,6 +98,7 @@
     "eslint-plugin-sonarjs": "0.24.0",
     "eslint-plugin-unicorn": "51.0.1",
     "eslint-plugin-vue": "9.33.0",
+    "jsdom": "^26.1.0",
     "msw": "2.6.8",
     "postcss-html": "1.8.0",
     "postcss-scss": "4.0.9",
@@ -114,6 +119,7 @@
     "vite-plugin-vue-meta-layouts": "0.6.1",
     "vite-plugin-vuetify": "2.1.2",
     "vite-svg-loader": "5.1.0",
+    "vitest": "^3.2.7",
     "vue-shepherd": "3.0.0",
     "vue-tsc": "3.1.2"
   },

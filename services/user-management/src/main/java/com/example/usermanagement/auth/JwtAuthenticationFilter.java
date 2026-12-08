@@ -44,7 +44,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     throw new InvalidTokenException("session revoked");
                 }
                 var auth = new UsernamePasswordAuthenticationToken(
-                        new AdminPrincipal(claims.adminId(), claims.sessionId()), null,
+                        new AccountPrincipal(claims.accountId(), claims.role(), claims.sessionId()), null,
                         List.of(new SimpleGrantedAuthority("ROLE_" + claims.role())));
                 SecurityContextHolder.getContext().setAuthentication(auth);
             } catch (InvalidTokenException e) {

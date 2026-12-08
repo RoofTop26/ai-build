@@ -1,5 +1,6 @@
 package com.example.usermanagement.audit;
 
+import com.example.usermanagement.auth.AccountRealm;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -12,7 +13,10 @@ import java.time.Instant;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/** Security audit record (data-model.md auth_audit_events.*). Never holds passwords or tokens. */
+/**
+ * Security audit record (data-model.md auth_audit_events.id, .event_type, .username, .account_id, .account_type,
+ * .session_id, .ip, .created_at). Never holds passwords or tokens.
+ */
 @Entity
 @Table(name = "auth_audit_events")
 public class AuditEvent {
@@ -29,8 +33,14 @@ public class AuditEvent {
     @Column(name = "username")
     private String username;
 
-    @Column(name = "admin_id")
-    private Long adminId;
+    /** Id within the realm given by {@link #accountType}. */
+    @Column(name = "account_id")
+    private Long accountId;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "account_type", nullable = false, length = 10)
+    private AccountRealm accountType;
 
     @Column(name = "session_id", length = 36)
     private String sessionId;
@@ -44,11 +54,12 @@ public class AuditEvent {
     protected AuditEvent() {
     }
 
-    public AuditEvent(AuditEventType eventType, String username, Long adminId, String sessionId, String ip,
-            Instant createdAt) {
+    public AuditEvent(AccountRealm accountType, AuditEventType eventType, String username, Long accountId,
+            String sessionId, String ip, Instant createdAt) {
+        this.accountType = accountType;
         this.eventType = eventType;
         this.username = username;
-        this.adminId = adminId;
+        this.accountId = accountId;
         this.sessionId = sessionId;
         this.ip = ip;
         this.createdAt = createdAt;
@@ -66,8 +77,12 @@ public class AuditEvent {
         return username;
     }
 
-    public Long getAdminId() {
-        return adminId;
+    public Long getAccountId() {
+        return accountId;
+    }
+
+    public AccountRealm getAccountType() {
+        return accountType;
     }
 
     public String getSessionId() {

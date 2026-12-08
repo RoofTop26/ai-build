@@ -31,6 +31,36 @@ Baseline: every decision of [001 research](../001-admin-login/research.md) (R1â€
 - **Decision**: Reuse the legacy `users` table as-is (no column dropped, renamed or added). `V3__legacy_users_baseline.sql` uses `CREATE TABLE IF NOT EXISTS users (...)` with the exact legacy schema: it is a no-op on the real database and creates the table on empty databases (Testcontainers). The exact column names and types (Hibernate naming: `created_at`/`updated_at`; `status` as `varchar` or MySQL `enum`; nullability; existing unique keys on `username`/`email`; collation) are **confirmed by a read-only inspection task before V3 is written**, as T007 did for `admins`. The JPA `User` entity maps only the columns it needs and runs under `ddl-auto=validate`.
 - **Duplicate check**: if inspection shows no unique key on `username`, V4 adds `uk_users_username` first (same pattern as 001 V2); a `LOWER(TRIM(username))` duplicate query must return no rows before first start.
 - **Rationale**: Spec Assumptions (existing accounts reused unchanged); 001 R10 pattern.
+- **Inspection result (T001, 2026-12-08, MySQL 8.4.11, read-only)**: `SHOW CREATE TABLE users` gives the following, in column order:
+  - `id bigint NOT NULL AUTO_INCREMENT` (PK)
+  - `created_at datetime(6) NOT NULL`
+  - `dob date NULL`
+  - `name varchar(255) NULL`
+  - `status enum('ACTIVE','INACTIVE') NULL`
+  - `updated_at datetime(6) NOT NULL`
+  - `password varchar(255) NULL`
+  - `username varchar(255) NULL`
+  - `email varchar(255) NULL`
+
+  Existing keys:
+  - `UNIQUE KEY UKr43af9ap4edm43mmtq01oddj6 (username)`
+  - `UNIQUE KEY UK6dotkott2kjsp8vw4d0m25fb7 (email)`
+
+  Table and string columns use collation `utf8mb4_0900_ai_ci` (case-insensitive). Data: 3 rows.
+  - No duplicates, either exact or on `LOWER(TRIM(username))`.
+  - No NULL `username` or `password`, and no untrimmed usernames. The longest username is 13 characters.
+  - Every password is BCrypt (`$2â€¦`).
+  - `status`: 3 `ACTIVE`, 0 `INACTIVE`, 0 NULL. 2 rows have NULL `email`.
+  - No username exists in both `users` and `admins`.
+
+  `flyway_schema_history` holds V1 (baseline) and V2. sql_mode includes `ANSI_QUOTES`.
+
+  Consequences:
+  - V4 adds **no** unique key, because the legacy one already exists (T007 case (c) does not apply).
+  - V3 reproduces this schema, column order and both unique keys included.
+  - `status` is a MySQL `ENUM`, so the entity must map it in a way `ddl-auto=validate` accepts.
+  - Tests that seed `users` must set `created_at` and `updated_at`.
+  - An `INACTIVE` user and a user who also exists in `admins` exist only in test data (Testcontainers).
 - **Alternatives**: Baseline the real DB at a higher version (would also skip future migrations for fresh databases incorrectly); new `user_accounts` table (rejected by spec).
 
 ## U7. Audit events

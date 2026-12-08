@@ -14,7 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.usermanagement.admin.Admin;
+import com.example.usermanagement.admin.AdminAccountDirectory;
 import com.example.usermanagement.admin.AdminRepository;
+import com.example.usermanagement.auth.AccountRealm;
 import com.example.usermanagement.audit.AuditEventType;
 import com.example.usermanagement.audit.AuditService;
 import com.example.usermanagement.auth.AdminAuthController;
@@ -38,7 +40,7 @@ import org.springframework.test.web.servlet.ResultActions;
 /** T038: lockout over HTTP, with the real AuthService and a stubbed attempt store. */
 @WebMvcTest(controllers = AdminAuthController.class,
         properties = "auth.jwt.secret=" + com.example.usermanagement.support.TestJwt.SECRET)
-@Import({WebTestConfig.class, AuthService.class})
+@Import({WebTestConfig.class, AuthService.class, AdminAccountDirectory.class})
 class LoginLockoutTest {
 
     static final String LOCKED_MESSAGE = "Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 2 phút";
@@ -64,8 +66,8 @@ class LoginLockoutTest {
         ReflectionTestUtils.setField(admin, "id", 1L);
         when(admins.findByNormalizedUsername("admin")).thenReturn(Optional.of(admin));
         when(admins.findByNormalizedUsername("ghost")).thenReturn(Optional.empty());
-        when(attempts.acquire(anyString())).thenReturn(Duration.ZERO);
-        when(attempts.recordFailure(anyString())).thenReturn(Duration.ZERO);
+        when(attempts.acquire(eq(AccountRealm.ADMIN), anyString())).thenReturn(Duration.ZERO);
+        when(attempts.recordFailure(eq(AccountRealm.ADMIN), anyString())).thenReturn(Duration.ZERO);
     }
 
     private ResultActions login(String username, String password) throws Exception {
@@ -75,7 +77,7 @@ class LoginLockoutTest {
 
     @Test
     void lockedAccountIsRefusedEvenWithTheCorrectPassword() throws Exception {
-        when(attempts.acquire("admin")).thenReturn(Duration.ofMillis(119_200));
+        when(attempts.acquire(eq(AccountRealm.ADMIN), eq("admin"))).thenReturn(Duration.ofMillis(119_200));
 
         login("admin", "correct-pass")
                 .andExpect(status().isTooManyRequests())
@@ -84,14 +86,14 @@ class LoginLockoutTest {
                 .andExpect(jsonPath("$.accessToken").doesNotExist())
                 .andExpect(header().doesNotExist("Set-Cookie"));
 
-        verify(attempts, never()).recordSuccess(anyString());
-        verify(audit).record(eq(AuditEventType.LOCKED), eq("admin"), isNull(), isNull(), any());
+        verify(attempts, never()).recordSuccess(any(), anyString());
+        verify(audit).record(eq(AccountRealm.ADMIN), eq(AuditEventType.LOCKED), eq("admin"), isNull(), isNull(), any());
     }
 
     @Test
     void unknownUsernameGetsTheIdenticalLockedResponse() throws Exception {
-        when(attempts.acquire("admin")).thenReturn(Duration.ofMillis(119_200));
-        when(attempts.acquire("ghost")).thenReturn(Duration.ofMillis(119_200));
+        when(attempts.acquire(eq(AccountRealm.ADMIN), eq("admin"))).thenReturn(Duration.ofMillis(119_200));
+        when(attempts.acquire(eq(AccountRealm.ADMIN), eq("ghost"))).thenReturn(Duration.ofMillis(119_200));
 
         String known = login("admin", "x").andReturn().getResponse().getContentAsString();
         login("ghost", "x")
@@ -103,26 +105,26 @@ class LoginLockoutTest {
 
     @Test
     void failureThatReachesTheLimitIsStillTheGenericError() throws Exception {
-        when(attempts.recordFailure("admin")).thenReturn(Duration.ofMinutes(15));
+        when(attempts.recordFailure(eq(AccountRealm.ADMIN), eq("admin"))).thenReturn(Duration.ofMinutes(15));
 
         login("admin", "wrong")
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("Tên đăng nhập hoặc mật khẩu không đúng"));
 
-        verify(audit).record(eq(AuditEventType.LOGIN_FAILURE), eq("admin"), eq(1L), isNull(), any());
-        verify(audit).record(eq(AuditEventType.LOCKED), eq("admin"), eq(1L), isNull(), any());
+        verify(audit).record(eq(AccountRealm.ADMIN), eq(AuditEventType.LOGIN_FAILURE), eq("admin"), eq(1L), isNull(), any());
+        verify(audit).record(eq(AccountRealm.ADMIN), eq(AuditEventType.LOCKED), eq("admin"), eq(1L), isNull(), any());
     }
 
     @Test
     void successResetsTheCounter() throws Exception {
         login("admin", "correct-pass").andExpect(status().isOk());
 
-        verify(attempts).recordSuccess("admin");
+        verify(attempts).recordSuccess(eq(AccountRealm.ADMIN), eq("admin"));
     }
 
     @Test
     void redisDownBeforeCheckingReturns503AndNoSession() throws Exception {
-        when(attempts.acquire("admin")).thenThrow(new ServiceUnavailableException());
+        when(attempts.acquire(eq(AccountRealm.ADMIN), eq("admin"))).thenThrow(new ServiceUnavailableException());
 
         login("admin", "correct-pass")
                 .andExpect(status().isServiceUnavailable())
@@ -133,12 +135,12 @@ class LoginLockoutTest {
 
     @Test
     void redisDownWhenResettingReturns503AndNoSession() throws Exception {
-        org.mockito.Mockito.doThrow(new ServiceUnavailableException()).when(attempts).recordSuccess("admin");
+        org.mockito.Mockito.doThrow(new ServiceUnavailableException()).when(attempts).recordSuccess(eq(AccountRealm.ADMIN), eq("admin"));
 
         login("admin", "correct-pass")
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(header().doesNotExist("Set-Cookie"));
 
-        verify(audit, never()).record(eq(AuditEventType.LOGIN_SUCCESS), any(), any(), any(), any());
+        verify(audit, never()).record(any(), eq(AuditEventType.LOGIN_SUCCESS), any(), any(), any(), any());
     }
 }

@@ -8,7 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.usermanagement.admin.Admin;
+import com.example.usermanagement.auth.AccountRealm;
+import com.example.usermanagement.auth.AuthAccount;
 import com.example.usermanagement.auth.AdminAuthController;
 import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.TokenService;
@@ -21,12 +22,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** T032: who may reach /admin/**. */
 @WebMvcTest(controllers = AdminAuthController.class, properties = {
-        "auth.jwt.secret=" + TestJwt.SECRET, "auth.cors.allowed-origin=http://localhost:5173"})
+        "auth.jwt.secret=" + TestJwt.SECRET, "auth.cors.allowed-origins=http://localhost:5173"})
 @Import(WebTestConfig.class)
 class SecurityRulesTest {
 
@@ -40,10 +40,9 @@ class SecurityRulesTest {
     AuthService authService;
 
     private String adminToken() {
-        Admin a = new Admin("admin", "$2a$10$x", true);
-        ReflectionTestUtils.setField(a, "id", 1L);
-        when(authService.currentAdmin(1L)).thenReturn(a);
-        return tokens.issueForLogin(1L).accessToken().value();
+        when(authService.currentAccount(AccountRealm.ADMIN, 1L))
+                .thenReturn(new AuthAccount(1L, "admin", null, "$2a$10$x", true));
+        return tokens.issueForLogin(AccountRealm.ADMIN, 1L).accessToken().value();
     }
 
     @Test
@@ -70,7 +69,7 @@ class SecurityRulesTest {
 
     @Test
     void refreshTokenUsedAsBearerIs401() throws Exception {
-        String refresh = tokens.issueForLogin(1L).refreshToken().value();
+        String refresh = tokens.issueForLogin(AccountRealm.ADMIN, 1L).refreshToken().value();
         mvc.perform(get("/admin/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + refresh))
                 .andExpect(status().isUnauthorized());
     }

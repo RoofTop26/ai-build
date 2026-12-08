@@ -2,12 +2,15 @@ package com.example.usermanagement.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.usermanagement.admin.Admin;
+import com.example.usermanagement.admin.AdminAccountDirectory;
 import com.example.usermanagement.admin.AdminRepository;
+import com.example.usermanagement.auth.AccountRealm;
 import com.example.usermanagement.audit.AuditService;
 import com.example.usermanagement.auth.AdminAuthController;
 import com.example.usermanagement.auth.AuthService;
@@ -39,7 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @ExtendWith(OutputCaptureExtension.class)
 @WebMvcTest(controllers = AdminAuthController.class, properties = {
         "auth.jwt.secret=" + TestJwt.SECRET, "logging.level.root=DEBUG"})
-@Import({WebTestConfig.class, AuthService.class})
+@Import({WebTestConfig.class, AuthService.class, AdminAccountDirectory.class})
 class LogHygieneTest {
 
     private static final String PASSWORD = "Sup3r-Secret-Pa55";
@@ -77,8 +80,8 @@ class LogHygieneTest {
         ReflectionTestUtils.setField(admin, "id", 1L);
         when(admins.findByNormalizedUsername("admin")).thenReturn(Optional.of(admin));
         when(admins.findById(1L)).thenReturn(Optional.of(admin));
-        when(attempts.acquire(anyString())).thenReturn(Duration.ZERO);
-        when(attempts.recordFailure(anyString())).thenReturn(Duration.ZERO);
+        when(attempts.acquire(eq(AccountRealm.ADMIN), anyString())).thenReturn(Duration.ZERO);
+        when(attempts.recordFailure(eq(AccountRealm.ADMIN), anyString())).thenReturn(Duration.ZERO);
         AuthFlow flow = new AuthFlow(mvc);
 
         AuthFlow.Session session = flow.login("admin", PASSWORD);

@@ -1,5 +1,6 @@
 package com.example.usermanagement.audit;
 
+import com.example.usermanagement.auth.AccountRealm;
 import java.time.Clock;
 import org.springframework.stereotype.Service;
 
@@ -15,8 +16,10 @@ public class AuditService {
         this.clock = clock;
     }
 
-    public void record(AuditEventType type, String username, Long adminId, String sessionId, String ip) {
-        repository.save(new AuditEvent(type, truncate(username, 255), adminId, sessionId, truncate(ip, 45),
+    /** {@code accountId} is the id within {@code realm}; user and admin events stay distinguishable (FR-017). */
+    public void record(AccountRealm realm, AuditEventType type, String username, Long accountId, String sessionId,
+            String ip) {
+        repository.save(new AuditEvent(realm, type, truncate(username, 255), accountId, sessionId, truncate(ip, 45),
                 clock.instant()));
     }
 

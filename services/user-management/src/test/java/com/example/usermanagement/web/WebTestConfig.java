@@ -1,6 +1,7 @@
 package com.example.usermanagement.web;
 
 import com.example.usermanagement.auth.RefreshCookieFactory;
+import com.example.usermanagement.auth.SessionResponses;
 import com.example.usermanagement.auth.SessionRevocationService;
 import com.example.usermanagement.auth.TokenService;
 import com.example.usermanagement.config.AuthProperties;
@@ -15,7 +16,8 @@ import org.springframework.context.annotation.Import;
 /** Security + token beans for @WebMvcTest slices (no database). */
 @TestConfiguration
 @EnableConfigurationProperties(AuthProperties.class)
-@Import({SecurityConfig.class, BeansConfig.class, TokenService.class, RefreshCookieFactory.class})
+@Import({SecurityConfig.class, BeansConfig.class, TokenService.class, RefreshCookieFactory.class,
+        SessionResponses.class})
 public class WebTestConfig {
 
     /** No Redis in web slices: sessions are not revoked unless a test stubs this mock (reset it afterwards). */

@@ -69,7 +69,9 @@
     "./src/**/*.vue",
     "./themeConfig.ts",
     "./auto-imports.d.ts",
-    "./components.d.ts"
+    "./components.d.ts",
+    "./tests/**/*.ts",
+    "./vitest.config.ts"
   ],
   "exclude": [
     "./dist",
