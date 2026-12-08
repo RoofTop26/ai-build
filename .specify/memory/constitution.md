@@ -18,7 +18,9 @@ Mailgun REST (`HttpClient`, with timeouts), jjwt. Authentication and authorizati
 standard Spring Security (`SecurityFilterChain`, method security, BCrypt) — not a hand-written
 filter. Roles: `ADMIN` and `USER`; `/admin/**` requires ADMIN, `/portal/**` requires USER,
 except explicitly whitelisted public endpoints (login, register, verify-email,
-forgot/reset-password). Schema changes MUST go through Flyway migrations
+forgot/reset-password, refresh). The refresh endpoints (`/admin/refresh`, `/portal/refresh`)
+need no access token, but MUST authenticate with the HttpOnly refresh cookie and a required
+custom anti-CSRF header. Schema changes MUST go through Flyway migrations
 (`ddl-auto` = `validate`/`none`). Secrets come from environment variables only, never from git.
 
 ### III. Auth Security Baseline
@@ -67,4 +69,4 @@ principles, MINOR for added or materially expanded principles, PATCH for clarifi
 All PRs and reviews MUST verify compliance; violations require written justification in the
 plan's complexity section. Legacy reference lives in `docs/legacy/`.
 
-**Version**: 1.0.1 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
+**Version**: 1.0.2 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-08
