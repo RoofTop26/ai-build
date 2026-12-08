@@ -128,6 +128,12 @@ describe('login page', () => {
     expect(wrapper.text()).toContain('Bạn không có quyền truy cập')
   })
 
+  it('tells the user the session has ended after ?expired=1', async () => {
+    const { wrapper } = await mountPage(LoginPage, '/login?expired=1')
+
+    expect(wrapper.text()).toContain('Phiên đăng nhập đã kết thúc, vui lòng đăng nhập lại')
+  })
+
   it('shows the account-not-activated message for an inactive account', async () => {
     mock.setHandler(() => json(403, { error: 'Tài khoản chưa được kích hoạt' }))
 

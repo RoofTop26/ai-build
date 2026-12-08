@@ -30,9 +30,12 @@ const isSubmitting = ref(false)
 
 const NOTICES = {
   denied: 'Bạn không có quyền truy cập. Vui lòng đăng nhập bằng tài khoản người dùng',
+  expired: 'Phiên đăng nhập đã kết thúc, vui lòng đăng nhập lại',
 } as const
 
-const errorMessage = ref<string | null>(route.query.denied ? NOTICES.denied : null)
+const errorMessage = ref<string | null>(
+  route.query.denied ? NOTICES.denied : route.query.expired ? NOTICES.expired : null,
+)
 
 const rules = {
   username: [(v: string) => !!v?.trim() || 'Vui lòng nhập tên đăng nhập'],

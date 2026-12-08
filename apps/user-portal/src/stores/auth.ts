@@ -125,5 +125,18 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { user, accessToken, status, expiresAt, isAuthenticated, isUser, setSession, clearSession, markRefreshing, init, login }
+  /** POST /portal/logout. Local state is cleared whatever the server answers (e.g. 401 for an ended session). */
+  async function logout() {
+    try {
+      await apiFetch('/portal/logout', { method: 'POST' })
+    }
+    catch {
+      // Already signed out on the server, or unreachable: the local session ends either way.
+    }
+    finally {
+      clearSession()
+    }
+  }
+
+  return { user, accessToken, status, expiresAt, isAuthenticated, isUser, setSession, clearSession, markRefreshing, init, login, logout }
 })

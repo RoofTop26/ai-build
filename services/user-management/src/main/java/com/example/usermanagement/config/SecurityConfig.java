@@ -23,9 +23,9 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
- * Stateless Spring Security (research R7; 002 research U2): /admin/login, /admin/refresh and /portal/login are
- * public, every other /admin/** path needs ROLE_ADMIN and every other /portal/** path needs ROLE_USER, anything else
- * is denied. 401/403 use the standard error body.
+ * Stateless Spring Security (research R7; 002 research U2): /admin/login, /admin/refresh, /portal/login and
+ * /portal/refresh are public, every other /admin/** path needs ROLE_ADMIN and every other /portal/** path needs
+ * ROLE_USER, anything else is denied. 401/403 use the standard error body.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -57,7 +57,8 @@ public class SecurityConfig {
                                 FORBIDDEN)))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/admin/login", "/admin/refresh", "/portal/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/admin/login", "/admin/refresh", "/portal/login",
+                                "/portal/refresh").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .requestMatchers("/portal/**").hasRole(AccountRealm.USER.role())

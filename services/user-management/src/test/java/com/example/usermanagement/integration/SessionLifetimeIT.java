@@ -14,6 +14,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.GenericContainer;
@@ -21,7 +23,10 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
-/** T047 / SC-004: an active admin is never forced to sign in again within a working day; the 24 h cap holds. */
+/**
+ * T047 / SC-004 (and 002 T041 for the user portal): an active admin or user is never forced to sign in again within
+ * a working day; the 24 h cap holds.
+ */
 @Testcontainers
 @ActiveProfiles("dev")
 @AutoConfigureMockMvc
@@ -45,6 +50,12 @@ class SessionLifetimeIT {
 
     @Autowired
     MutableClock clock;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    PasswordEncoder encoder;
 
     @Test
     void eightHoursOfActivityNeedNoNewSignIn() throws Exception {
@@ -91,5 +102,48 @@ class SessionLifetimeIT {
 
         flow.me(session.accessToken()).andExpect(status().isUnauthorized());
         flow.refresh(session.refreshToken()).andExpect(status().isOk());
+    }
+
+    private AuthFlow seededUser() {
+        jdbc.update("DELETE FROM users WHERE username = 'worker'");
+        jdbc.update("INSERT INTO users (created_at, updated_at, username, password, name, status) "
+                + "VALUES (NOW(6), NOW(6), 'worker', ?, 'Worker', 'ACTIVE')", encoder.encode("Worker-Pass-1"));
+        return AuthFlow.user(mvc);
+    }
+
+    @Test
+    void userEightHoursOfActivityNeedNoNewSignIn() throws Exception {
+        AuthFlow flow = seededUser();
+        Session session = flow.login("worker", "Worker-Pass-1");
+        Duration step = Duration.ofMinutes(14);
+        int forcedLogins = 0;
+
+        for (Duration elapsed = Duration.ZERO; elapsed.compareTo(Duration.ofHours(8)) < 0; elapsed = elapsed.plus(step)) {
+            clock.advance(step);
+            var response = flow.refresh(session.refreshToken()).andReturn().getResponse();
+            if (response.getStatus() != 200) {
+                forcedLogins++;
+                session = flow.login("worker", "Worker-Pass-1");
+                continue;
+            }
+            session = flow.sessionOf(response);
+            flow.me(session.accessToken()).andExpect(status().isOk());
+        }
+
+        assertThat(forcedLogins).isZero();
+    }
+
+    @Test
+    void userSessionEndsAtTheAbsolute24HourCapEvenWhenRenewed() throws Exception {
+        AuthFlow flow = seededUser();
+        Session session = flow.login("worker", "Worker-Pass-1");
+
+        clock.advance(Duration.ofHours(23).plusMinutes(50));
+        session = flow.sessionOf(flow.refresh(session.refreshToken()).andExpect(status().isOk())
+                .andReturn().getResponse());
+        clock.advance(Duration.ofMinutes(11));
+
+        flow.refresh(session.refreshToken()).andExpect(status().isUnauthorized());
+        flow.me(session.accessToken()).andExpect(status().isUnauthorized());
     }
 }
