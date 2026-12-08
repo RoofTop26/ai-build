@@ -97,9 +97,57 @@ The script [`qs002-scenarios.sh`](qs002-scenarios.sh) ran 41 checks with curl: *
 - Vietnamese names (`Alice Nguyễn`) round-trip correctly.
 - The first sign-in after startup took about 2.3 s at the API, while the JVM warmed up.
 
-## Not yet done (manual, needs a person at a browser)
+## Browser check (2026-12-08)
 
-- [ ] **SC-001**: open `http://localhost:5174/login` and sign in. It should take under 10 s from opening the page
-  to `/`.
-- [ ] **FR-016**: check `/login` at mobile width (e.g. 375 px in DevTools device mode). The form should be fully
-  usable and the illustration hidden.
+Headless Chromium (Playwright) drove both portals:
+
+- admin-portal on `localhost:5173`, user-portal on `localhost:5174`.
+- The service ran from the built jar against a throwaway MySQL 8.4 container and a local Redis. `.env` and the real
+  database were not used.
+- Test accounts: admin `shared`, and users `alice` (ACTIVE) and `pending` (INACTIVE).
+
+Result: **20 / 20 checks pass**, after one fix (see below).
+
+### Sign-in time (SC-001)
+
+Measured from opening `/login` to landing in the app. The browser filled the form instantly, so a person typing
+adds only their typing time.
+
+| Portal | Page ready | Signed in | Limit |
+|---|---|---|---|
+| admin-portal (5173) | 0.53 s | 0.82 s | 10 s |
+| user-portal (5174) | 0.30 s | 0.50 s | 10 s |
+
+### Desktop, 1366 px
+
+- Sign-in works on both portals.
+- After a reload (F5), the session is restored from the cookie.
+- A signed-out visit to `/` goes to `/login?to=/`.
+- A wrong password shows "Tên đăng nhập hoặc mật khẩu không đúng".
+- An inactive user sees "Tài khoản chưa được kích hoạt".
+- The user menu shows "Alice Nguyễn", "alice" and "Đăng xuất".
+- Signing out of the user portal returns to `/login`, and the admin session in the same browser stays signed in.
+- Admin sign-out returns to `/login`.
+
+### Mobile, 375 px with touch (FR-016)
+
+Both portals:
+
+- No horizontal scrolling.
+- The submit button is fully on screen.
+- The illustration is hidden.
+- Sign-in by tap works.
+
+### Bug found and fixed
+
+**Problem:** typing `/login` into the address bar while signed in showed the login form, in both portals. After a
+page load the in-memory session is empty, and the guard did not try the refresh cookie on public pages.
+
+**Fix:**
+
+- In `guards.ts`, on the first navigation after a page load, `/login` now tries the cookie once and moves a
+  signed-in visitor on.
+- In-app navigation to `/login`, for example right after sign-out, never tries the cookie, so a sign-out that failed
+  on the network cannot bounce the user back into the app.
+
+**Tests added:** three in each portal's `guards.spec.ts`.

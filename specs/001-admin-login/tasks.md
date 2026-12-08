@@ -166,7 +166,7 @@ description: "Task list for Admin Portal Login"
 - [X] T055 [P] Add log hygiene test + fix: no `System.out`, no tokens/passwords/hashes in logs (SLF4J) in `BT/web/LogHygieneTest.java`
 - [X] T056 [P] Add response-time parity test for unknown username vs wrong password (within tolerance) in `BT/integration/TimingParityIT.java`
 - [X] T057 [P] Add `services/user-management/README.md` and update `FE/README.md` with env vars and run/test instructions
-- [ ] T058 Execute every scenario in `quickstart.md` (including the manual SC-001 stopwatch check) against a local stack and record results — API-level scenarios done 2026-12-07 (see validation.md); manual browser checks incl. SC-001 stopwatch still pending
+- [X] T058 Execute every scenario in `quickstart.md` (including the manual SC-001 stopwatch check) against a local stack and record results — API-level scenarios 2026-12-07, browser checks incl. SC-001 2026-12-08 (see validation.md)
 - [X] T059 Review against constitution III checklist (no public privileged endpoint, DTO-only, typ claims, fail-closed, generic errors) and fix gaps
 
 ---

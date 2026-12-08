@@ -1,3 +1,4 @@
+import { START_LOCATION } from 'vue-router'
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router'
 import { store as pinia } from '@/plugins/2.pinia'
 import { useAuthStore } from '@/stores/auth'
@@ -8,6 +9,9 @@ type AuthStore = ReturnType<typeof useAuthStore>
 export interface GuardDeps {
   store: AuthStore
   refresh: () => Promise<boolean>
+
+  /** True for the first navigation after a page load, when the in-memory session is always empty. */
+  initial?: boolean
 }
 
 /** Only same-app absolute paths are accepted as post-login targets (no //host or scheme). */
@@ -20,9 +24,14 @@ export function safeRedirect(target: unknown): string {
 /**
  * Every route needs a signed-in admin unless it has `meta.public` (research R9).
  * Signed-out visitors get one silent refresh attempt, then go to /login?to=<requested path>.
+ * Opening /login by a page load also tries the refresh cookie once, so a signed-in visitor is sent on; an in-app
+ * navigation to /login (e.g. right after sign-out) never does.
  */
-export async function authGuard(to: RouteLocationNormalized, { store, refresh }: GuardDeps): Promise<true | RouteLocationRaw> {
+export async function authGuard(to: RouteLocationNormalized, { store, refresh, initial = false }: GuardDeps): Promise<true | RouteLocationRaw> {
   if (to.meta.public) {
+    if (to.path === '/login' && initial && !store.isAuthenticated)
+      await refresh()
+
     if (to.path === '/login' && store.isAuthenticated && store.isAdmin)
       return { path: safeRedirect(to.query.to) }
 
@@ -47,7 +56,7 @@ export async function authGuard(to: RouteLocationNormalized, { store, refresh }:
 export function setupAuthGuard(router: Router) {
   const store = useAuthStore(pinia)
 
-  router.beforeEach(to => authGuard(to, { store, refresh: () => store.init() }))
+  router.beforeEach((to, from) => authGuard(to, { store, refresh: () => store.init(), initial: from === START_LOCATION }))
   setForbiddenHandler(() => {
     router.replace({ path: '/login', query: { denied: '1' } })
   })

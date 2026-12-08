@@ -278,7 +278,7 @@ description: "Task list for User Portal Login"
   - Per-role limiter that fails closed.
   - Generic 401, and 403 only after the password is verified.
   - No public privileged endpoint.
-- [ ] T052 Execute every scenario in `quickstart.md` against a local stack, including the manual SC-001 check and a responsive check of `/login` at mobile width (FR-016), and record the results in `specs/002-user-login/validation.md`.
+- [X] T052 Execute every scenario in `quickstart.md` against a local stack, including the manual SC-001 check and a responsive check of `/login` at mobile width (FR-016), and record the results in `specs/002-user-login/validation.md`.
 
 ---
 

@@ -75,6 +75,32 @@ describe('authGuard', () => {
     await expect(authGuard(route('/login', { public: true }), { store, refresh: vi.fn() })).resolves.toEqual({ path: '/' })
   })
 
+  it('on a page load of /login, restores the session from the cookie and leaves /login', async () => {
+    const refresh = vi.fn(async () => {
+      store.setSession(authResponse('restored'))
+
+      return true
+    })
+
+    await expect(authGuard(route('/login', { public: true, query: { to: '/second-page' } }), { store, refresh, initial: true }))
+      .resolves.toEqual({ path: '/second-page' })
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('on a page load of /login without a valid cookie, shows the login page', async () => {
+    const refresh = vi.fn(async () => false)
+
+    await expect(authGuard(route('/login', { public: true }), { store, refresh, initial: true })).resolves.toBe(true)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not try the cookie when navigating to /login inside the app (e.g. after sign-out)', async () => {
+    const refresh = vi.fn(async () => true)
+
+    await expect(authGuard(route('/login', { public: true }), { store, refresh, initial: false })).resolves.toBe(true)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
   it('sends a signed-in user away from /login to a safe ?to= target only', async () => {
     store.setSession(authResponse('t'))
 
