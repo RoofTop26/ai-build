@@ -124,6 +124,9 @@
                 <configuration>
                     <systemPropertyVariables>
                         <ENV_FILE>${project.build.directory}/no-env-file-in-tests</ENV_FILE>
+                        <MAILGUN_API_KEY>test-key</MAILGUN_API_KEY>
+                        <MAILGUN_DOMAIN>test.invalid</MAILGUN_DOMAIN>
+                        <PORTAL_URL>http://localhost:5174</PORTAL_URL>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
@@ -133,6 +136,9 @@
                 <configuration>
                     <systemPropertyVariables>
                         <ENV_FILE>${project.build.directory}/no-env-file-in-tests</ENV_FILE>
+                        <MAILGUN_API_KEY>test-key</MAILGUN_API_KEY>
+                        <MAILGUN_DOMAIN>test.invalid</MAILGUN_DOMAIN>
+                        <PORTAL_URL>http://localhost:5174</PORTAL_URL>
                     </systemPropertyVariables>
                 </configuration>
                 <executions>

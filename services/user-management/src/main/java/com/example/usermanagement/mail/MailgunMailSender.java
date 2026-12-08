@@ -1,0 +1,87 @@
+package com.example.usermanagement.mail;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+@Component
+public class MailgunMailSender implements MailSender {
+
+    private static final Logger log = LoggerFactory.getLogger(MailgunMailSender.class);
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
+
+    private final HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
+    private final URI messagesUri;
+    private final String authorization;
+    private final String from;
+    private final Duration requestTimeout;
+
+    @Autowired
+    public MailgunMailSender(MailgunProperties properties) {
+        this(properties, REQUEST_TIMEOUT);
+    }
+
+    MailgunMailSender(MailgunProperties properties, Duration requestTimeout) {
+        requireText(properties.apiKey(), "MAILGUN_API_KEY");
+        requireText(properties.domain(), "MAILGUN_DOMAIN");
+        requireText(properties.portalUrl(), "PORTAL_URL");
+        if (properties.baseUrl() == null) {
+            throw new IllegalStateException("MAILGUN_BASE_URL must not be empty");
+        }
+        String base = properties.baseUrl().toString();
+        if (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        this.messagesUri = URI.create(base + "/v3/" + properties.domain() + "/messages");
+        this.authorization = "Basic " + Base64.getEncoder()
+                .encodeToString(("api:" + properties.apiKey()).getBytes(StandardCharsets.UTF_8));
+        this.from = "no-reply@" + properties.domain();
+        this.requestTimeout = requestTimeout;
+    }
+
+    private static void requireText(String value, String variable) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException(variable + " must be set");
+        }
+    }
+
+    @Override
+    public void send(MailMessage message) {
+        String form = field("from", from) + "&" + field("to", message.to()) + "&" + field("subject", message.subject())
+                + "&" + field("text", message.text()) + "&" + field("html", message.html());
+        HttpRequest request = HttpRequest.newBuilder(messagesUri)
+                .timeout(requestTimeout)
+                .header("Authorization", authorization)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form, StandardCharsets.UTF_8))
+                .build();
+        try {
+            HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
+            if (response.statusCode() / 100 != 2) {
+                log.warn("Mailgun rejected a message with status {}", response.statusCode());
+                throw new MailDeliveryException("Mailgun answered with status " + response.statusCode());
+            }
+        } catch (IOException e) {
+            log.warn("Mailgun request failed: {}", e.getClass().getSimpleName());
+            throw new MailDeliveryException("Mailgun request failed", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new MailDeliveryException("Mailgun request interrupted", e);
+        }
+    }
+
+    private static String field(String name, String value) {
+        return name + "=" + URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
+    }
+}

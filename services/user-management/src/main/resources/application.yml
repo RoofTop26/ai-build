@@ -53,3 +53,9 @@ password-reset:
   email-cooldown: 60s
   ip-max-requests: 10
   ip-window: 1h
+
+mailgun:
+  api-key: ${MAILGUN_API_KEY:}
+  domain: ${MAILGUN_DOMAIN:}
+  base-url: ${MAILGUN_BASE_URL:https://api.mailgun.net}
+  portal-url: ${PORTAL_URL:}
