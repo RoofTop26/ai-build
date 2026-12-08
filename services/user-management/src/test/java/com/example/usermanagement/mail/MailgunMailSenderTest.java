@@ -108,7 +108,8 @@ class MailgunMailSenderTest {
         delayMillis = 3000;
         long start = System.nanoTime();
         assertThatThrownBy(() -> sender().send(new MailMessage("a@example.com", "s", "t", "h")))
-                .isInstanceOf(MailDeliveryException.class);
+                .isInstanceOf(MailDeliveryException.class)
+                .hasCauseInstanceOf(java.net.http.HttpTimeoutException.class);
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
     }
 
@@ -128,5 +129,27 @@ class MailgunMailSenderTest {
     void blankPortalUrlIsRejected() {
         assertThatThrownBy(() -> new MailgunMailSender(props("k", "d.com", null)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("PORTAL_URL");
+    }
+
+    @Test
+    void blankBaseUrlFallsBackToMailgunDefault() {
+        for (URI blank : new URI[] {null, URI.create("")}) {
+            MailgunMailSender s = new MailgunMailSender(new MailgunProperties("k", "d.com", blank, "http://p"));
+            assertThat(s.messagesUri()).isEqualTo(URI.create("https://api.mailgun.net/v3/d.com/messages"));
+        }
+    }
+
+    @Test
+    void trailingSlashInBaseUrlIsTolerated() {
+        MailgunMailSender s = new MailgunMailSender(
+                new MailgunProperties("k", "d.com", URI.create("https://api.eu.mailgun.net/"), "http://p"));
+        assertThat(s.messagesUri()).isEqualTo(URI.create("https://api.eu.mailgun.net/v3/d.com/messages"));
+    }
+
+    @Test
+    void baseUrlWithoutSchemeIsRejected() {
+        assertThatThrownBy(() -> new MailgunMailSender(
+                new MailgunProperties("k", "d.com", URI.create("api.mailgun.net"), "http://p")))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("MAILGUN_BASE_URL");
     }
 }

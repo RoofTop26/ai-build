@@ -18,6 +18,7 @@ import org.springframework.stereotype.Component;
 public class MailgunMailSender implements MailSender {
 
     private static final Logger log = LoggerFactory.getLogger(MailgunMailSender.class);
+    private static final String DEFAULT_BASE_URL = "https://api.mailgun.net";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
 
@@ -36,18 +37,29 @@ public class MailgunMailSender implements MailSender {
         requireText(properties.apiKey(), "MAILGUN_API_KEY");
         requireText(properties.domain(), "MAILGUN_DOMAIN");
         requireText(properties.portalUrl(), "PORTAL_URL");
-        if (properties.baseUrl() == null) {
-            throw new IllegalStateException("MAILGUN_BASE_URL must not be empty");
-        }
-        String base = properties.baseUrl().toString();
-        if (base.endsWith("/")) {
-            base = base.substring(0, base.length() - 1);
-        }
+        String base = normalizedBase(properties.baseUrl());
         this.messagesUri = URI.create(base + "/v3/" + properties.domain() + "/messages");
         this.authorization = "Basic " + Base64.getEncoder()
                 .encodeToString(("api:" + properties.apiKey()).getBytes(StandardCharsets.UTF_8));
         this.from = "no-reply@" + properties.domain();
         this.requestTimeout = requestTimeout;
+    }
+
+    private static String normalizedBase(URI baseUrl) {
+        String base = baseUrl == null ? "" : baseUrl.toString().strip();
+        if (base.isEmpty()) {
+            return DEFAULT_BASE_URL;
+        }
+        String scheme = baseUrl.getScheme();
+        boolean httpScheme = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+        if (!httpScheme || baseUrl.getHost() == null) {
+            throw new IllegalStateException("MAILGUN_BASE_URL must be an http(s) URL with a host");
+        }
+        return base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+    }
+
+    URI messagesUri() {
+        return messagesUri;
     }
 
     private static void requireText(String value, String variable) {
