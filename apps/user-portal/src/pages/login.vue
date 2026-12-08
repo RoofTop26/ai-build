@@ -39,11 +39,41 @@ const rules = {
   password: [(v: string) => !!v || 'Vui lòng nhập mật khẩu'],
 }
 
-const alertMessage = computed(() => errorMessage.value)
+// US2: after a 429 the form stays locked until Retry-After elapses; the message counts down in minutes.
+const lockedUntil = ref<number | null>(null)
+const now = ref(Date.now())
+let lockTicker: ReturnType<typeof setInterval> | undefined
+
+const isLocked = computed(() => lockedUntil.value !== null && now.value < lockedUntil.value)
+
+const lockMessage = computed(() => isLocked.value
+  ? LOGIN_MESSAGES.locked(Math.ceil((lockedUntil.value! - now.value) / 60_000))
+  : null)
+
+function stopLock() {
+  clearInterval(lockTicker)
+  lockTicker = undefined
+  lockedUntil.value = null
+}
+
+function startLock(seconds: number) {
+  stopLock()
+  now.value = Date.now()
+  lockedUntil.value = now.value + seconds * 1000
+  lockTicker = setInterval(() => {
+    now.value = Date.now()
+    if (!isLocked.value)
+      stopLock()
+  }, 1000)
+}
+
+onBeforeUnmount(stopLock)
+
+const alertMessage = computed(() => lockMessage.value ?? errorMessage.value)
 
 async function onSubmit() {
-  // FR-002: one user action sends one request
-  if (isSubmitting.value)
+  // FR-002: one user action sends one request; nothing is sent while locked (FR-005)
+  if (isSubmitting.value || isLocked.value)
     return
 
   const validation = await refVForm.value?.validate()
@@ -57,7 +87,10 @@ async function onSubmit() {
     await router.replace(safeRedirect(route.query.to))
   }
   catch (error) {
-    errorMessage.value = error instanceof LoginError ? error.message : LOGIN_MESSAGES.unavailable
+    if (error instanceof LoginError && error.kind === 'locked' && error.retryAfterSeconds)
+      startLock(error.retryAfterSeconds)
+    else
+      errorMessage.value = error instanceof LoginError ? error.message : LOGIN_MESSAGES.unavailable
   }
   finally {
     isSubmitting.value = false
@@ -179,7 +212,7 @@ const authThemeMask = useGenerateImageVariant(authV2MaskLight, authV2MaskDark)
                   type="submit"
                   class="mt-6"
                   :loading="isSubmitting"
-                  :disabled="isSubmitting"
+                  :disabled="isSubmitting || isLocked"
                 >
                   Đăng nhập
                 </VBtn>

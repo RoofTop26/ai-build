@@ -191,19 +191,19 @@ description: "Task list for User Portal Login"
 **Independent Test**: quickstart scenario 2.
 
 ### Tests first
-- [ ] T035 [P] [US2] Write failing MockMvc cases for `/portal/login` in `BT/web/LoginLockoutTest.java`:
+- [X] T035 [P] [US2] Write failing MockMvc cases for `/portal/login` in `BT/web/LoginLockoutTest.java`:
   - After 5 failures → 429 with `Retry-After`, even with the correct password.
   - Unknown usernames behave identically.
   - Success resets the counter.
   - An inactive user with the correct password resets the counter.
   - The lock check runs before the inactive check, so a locked inactive user gets 429.
   - Redis down → 503.
-- [ ] T036 [P] [US2] Write a failing Testcontainers test in `BT/integration/UserLockoutIT.java`: the same username exists in `admins` and `users`. Locking `/portal/login` leaves `/admin/login` working, and the reverse also holds. Audit `LOCKED` carries the correct `account_type`.
-- [ ] T037 [P] [US2] Port `AP/tests/pages/login-lockout.spec.ts` to `FE/tests/pages/login-lockout.spec.ts`: a 429 shows the Vietnamese lock message with the minutes taken from `Retry-After`, and the form stays usable afterwards.
+- [X] T036 [P] [US2] Write a failing Testcontainers test in `BT/integration/UserLockoutIT.java`: the same username exists in `admins` and `users`. Locking `/portal/login` leaves `/admin/login` working, and the reverse also holds. Audit `LOCKED` carries the correct `account_type`.
+- [X] T037 [P] [US2] Port `AP/tests/pages/login-lockout.spec.ts` to `FE/tests/pages/login-lockout.spec.ts`: a 429 shows the Vietnamese lock message with the minutes taken from `Retry-After`, and the form stays usable afterwards.
 
 ### Implementation
-- [ ] T038 [US2] Make sure the realm `USER` path in `BE/auth/AuthService.java` uses `LoginAttemptService` with realm `USER` for acquire, failure and success, and audits `LOCKED` with realm `USER`. T035 and T036 must pass.
-- [ ] T039 [US2] Show the lock message from `LoginError.retryAfterSeconds` in `FE/src/pages/login.vue` and `FE/src/stores/auth.ts`. T037 must pass.
+- [X] T038 [US2] Make sure the realm `USER` path in `BE/auth/AuthService.java` uses `LoginAttemptService` with realm `USER` for acquire, failure and success, and audits `LOCKED` with realm `USER`. T035 and T036 must pass.
+- [X] T039 [US2] Show the lock message from `LoginError.retryAfterSeconds` in `FE/src/pages/login.vue` and `FE/src/stores/auth.ts`. T037 must pass.
 
 **Checkpoint**: Lockout works per portal.
 
