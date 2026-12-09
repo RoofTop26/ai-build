@@ -10,7 +10,9 @@ declare global {
   const COOKIE_MAX_AGE_1_YEAR: typeof import('./src/utils/constants')['COOKIE_MAX_AGE_1_YEAR']
   const CreateUrl: typeof import('./src/@core/composable/CreateUrl')['CreateUrl']
   const EffectScope: typeof import('vue')['EffectScope']
+  const PasswordResetError: typeof import('./src/utils/passwordReset')['PasswordResetError']
   const REFRESH_RETRY_DELAY_MS: typeof import('./src/utils/api')['REFRESH_RETRY_DELAY_MS']
+  const RESET_MESSAGES: typeof import('./src/utils/passwordReset')['RESET_MESSAGES']
   const acceptHMRUpdate: typeof import('pinia')['acceptHMRUpdate']
   const alphaDashValidator: typeof import('./src/@core/utils/validators')['alphaDashValidator']
   const alphaValidator: typeof import('./src/@core/utils/validators')['alphaValidator']
@@ -130,7 +132,9 @@ declare global {
   const regexValidator: typeof import('./src/@core/utils/validators')['regexValidator']
   const registerPlugins: typeof import('./src/@core/utils/plugins')['registerPlugins']
   const registerPlugins_: typeof import('./src/@core/utils/plugins')['registerPlugins_']
+  const requestPasswordReset: typeof import('./src/utils/passwordReset')['requestPasswordReset']
   const requiredValidator: typeof import('./src/@core/utils/validators')['requiredValidator']
+  const resetPassword: typeof import('./src/utils/passwordReset')['resetPassword']
   const resolveComponent: typeof import('vue')['resolveComponent']
   const resolveRef: typeof import('@vueuse/core')['resolveRef']
   const resolveUnref: typeof import('@vueuse/core')['resolveUnref']
@@ -373,6 +377,9 @@ declare global {
   // @ts-ignore
   export type { Component, ComponentPublicInstance, ComputedRef, DirectiveBinding, ExtractDefaultPropTypes, ExtractPropTypes, ExtractPublicPropTypes, InjectionKey, PropType, Ref, MaybeRef, MaybeRefOrGetter, VNode, WritableComputedRef } from 'vue'
   import('vue')
+  // @ts-ignore
+  export type { PasswordResetError } from './src/utils/passwordReset'
+  import('./src/utils/passwordReset')
 }
 
 // for vue template auto import
@@ -382,7 +389,9 @@ declare module 'vue' {
   interface ComponentCustomProperties {
     readonly COOKIE_MAX_AGE_1_YEAR: UnwrapRef<typeof import('./src/utils/constants')['COOKIE_MAX_AGE_1_YEAR']>
     readonly EffectScope: UnwrapRef<typeof import('vue')['EffectScope']>
+    readonly PasswordResetError: UnwrapRef<typeof import('./src/utils/passwordReset')['PasswordResetError']>
     readonly REFRESH_RETRY_DELAY_MS: UnwrapRef<typeof import('./src/utils/api')['REFRESH_RETRY_DELAY_MS']>
+    readonly RESET_MESSAGES: UnwrapRef<typeof import('./src/utils/passwordReset')['RESET_MESSAGES']>
     readonly acceptHMRUpdate: UnwrapRef<typeof import('pinia')['acceptHMRUpdate']>
     readonly alphaDashValidator: UnwrapRef<typeof import('./src/@core/utils/validators')['alphaDashValidator']>
     readonly alphaValidator: UnwrapRef<typeof import('./src/@core/utils/validators')['alphaValidator']>
@@ -499,7 +508,9 @@ declare module 'vue' {
     readonly refreshSession: UnwrapRef<typeof import('./src/utils/api')['refreshSession']>
     readonly regexValidator: UnwrapRef<typeof import('./src/@core/utils/validators')['regexValidator']>
     readonly registerPlugins: UnwrapRef<typeof import('./src/@core/utils/plugins')['registerPlugins']>
+    readonly requestPasswordReset: UnwrapRef<typeof import('./src/utils/passwordReset')['requestPasswordReset']>
     readonly requiredValidator: UnwrapRef<typeof import('./src/@core/utils/validators')['requiredValidator']>
+    readonly resetPassword: UnwrapRef<typeof import('./src/utils/passwordReset')['resetPassword']>
     readonly resolveComponent: UnwrapRef<typeof import('vue')['resolveComponent']>
     readonly resolveRef: UnwrapRef<typeof import('@vueuse/core')['resolveRef']>
     readonly resolveUnref: UnwrapRef<typeof import('@vueuse/core')['resolveUnref']>

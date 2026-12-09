@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { AuthResponse } from '@/stores/auth'
 
 /** Endpoints that must never trigger a refresh-and-retry on 401. */
-const AUTH_ENDPOINTS = ['/portal/login', '/portal/refresh', '/portal/logout']
+const AUTH_ENDPOINTS = ['/portal/login', '/portal/refresh', '/portal/logout', '/portal/forgot-password', '/portal/reset-password']
 
 function baseURL(): string {
   return import.meta.env.VITE_API_BASE_URL || ''
