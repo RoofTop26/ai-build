@@ -44,6 +44,7 @@ export async function mountPage(page: Component, path = '/login') {
     routes: [
       { path: '/', component: Blank },
       { path: '/second-page', component: Blank },
+      { path: '/forgot-password', component: Blank },
       { path: '/login', component: page },
     ],
   })
