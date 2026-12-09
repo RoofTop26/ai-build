@@ -24,7 +24,7 @@ export function safeRedirect(target: unknown): string {
 /**
  * Every route needs a signed-in portal user (role USER) unless it has `meta.public` (001 research R9, 002 US5).
  * Signed-out visitors get one silent refresh attempt, then go to /login?to=<requested path>.
- * Opening /login by a page load also tries the refresh cookie once, so a signed-in visitor is sent on; an in-app
+ * A signed-in user is sent away from /login and /forgot-password. Opening /login by a page load also tries the refresh cookie once, so a signed-in visitor is sent on; an in-app
  * navigation to /login (e.g. right after sign-out) never does.
  */
 export async function authGuard(to: RouteLocationNormalized, { store, refresh, initial = false }: GuardDeps): Promise<true | RouteLocationRaw> {
@@ -32,7 +32,7 @@ export async function authGuard(to: RouteLocationNormalized, { store, refresh, i
     if (to.path === '/login' && initial && !store.isAuthenticated)
       await refresh()
 
-    if (to.path === '/login' && store.isAuthenticated && store.isUser)
+    if ((to.path === '/login' || to.path === '/forgot-password') && store.isAuthenticated && store.isUser)
       return { path: safeRedirect(to.query.to) }
 
     return true

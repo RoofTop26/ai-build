@@ -75,6 +75,19 @@ describe('authGuard', () => {
     await expect(authGuard(route('/login', { public: true }), { store, refresh: vi.fn() })).resolves.toEqual({ path: '/' })
   })
 
+  it('sends a signed-in user away from /forgot-password to the home page', async () => {
+    store.setSession(authResponse('t'))
+
+    await expect(authGuard(route('/forgot-password', { public: true }), { store, refresh: vi.fn() })).resolves.toEqual({ path: '/' })
+  })
+
+  it('lets a signed-out visitor open /forgot-password without a refresh attempt', async () => {
+    const refresh = vi.fn()
+
+    await expect(authGuard(route('/forgot-password', { public: true }), { store, refresh, initial: true })).resolves.toBe(true)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
   it('on a page load of /login, restores the session from the cookie and leaves /login', async () => {
     const refresh = vi.fn(async () => {
       store.setSession(authResponse('restored'))
