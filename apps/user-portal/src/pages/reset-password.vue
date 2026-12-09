@@ -18,10 +18,15 @@ definePage({
 })
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 
-// The token travels in the URL fragment so it never reaches a server log; take it out of the address bar at once.
+// The token travels in the URL fragment so it never reaches a server log; take it out of the address bar at once,
+// then out of the router's state (current route and history.state) too.
 const token = readTokenFromFragment()
+
+if (route.hash)
+  router.replace({ path: route.path, query: route.query, hash: '' })
 
 function readTokenFromFragment(): string {
   const value = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token') ?? ''

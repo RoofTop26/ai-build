@@ -53,6 +53,17 @@ describe('reset-password page', () => {
     expect(window.location.hash).toBe('')
   })
 
+  it('removes the token from the router state as well', async () => {
+    const { router } = await mountPage(ResetPasswordPage, '/login?x=1#token=abc')
+
+    await flushPromises()
+
+    expect(router.currentRoute.value.hash).toBe('')
+    expect(router.currentRoute.value.fullPath).not.toContain('abc')
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.query).toEqual({ x: '1' })
+  })
+
   it('shows the invalid-link alert, hides the form and sends nothing when there is no token', async () => {
     window.history.replaceState(null, '', '/login')
 

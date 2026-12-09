@@ -5,6 +5,7 @@ import type { RouteRecordRaw } from 'vue-router/auto'
 
 import { createRouter, createWebHistory } from 'vue-router/auto'
 import { setupAuthGuard } from './guards'
+import { scrollBehavior } from './scrollBehavior'
 
 function recursiveLayouts(route: RouteRecordRaw): RouteRecordRaw {
   if (route.children) {
@@ -19,12 +20,7 @@ function recursiveLayouts(route: RouteRecordRaw): RouteRecordRaw {
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
-  scrollBehavior(to) {
-    if (to.hash)
-      return { el: to.hash, behavior: 'smooth', top: 60 }
-
-    return { top: 0 }
-  },
+  scrollBehavior,
   extendRoutes: pages => [
     ...[...pages].map(route => recursiveLayouts(route)),
   ],
