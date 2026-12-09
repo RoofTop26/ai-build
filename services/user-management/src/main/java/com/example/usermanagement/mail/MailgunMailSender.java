@@ -71,7 +71,10 @@ public class MailgunMailSender implements MailSender {
     @Override
     public void send(MailMessage message) {
         String form = field("from", from) + "&" + field("to", message.to()) + "&" + field("subject", message.subject())
-                + "&" + field("text", message.text()) + "&" + field("html", message.html());
+                + "&" + field("text", message.text()) + "&" + field("html", message.html())
+                // Tracking would rewrite the reset link through Mailgun's redirect domain and expose it there.
+                + "&" + field("o:tracking", "no") + "&" + field("o:tracking-clicks", "no")
+                + "&" + field("o:tracking-opens", "no");
         HttpRequest request = HttpRequest.newBuilder(messagesUri)
                 .timeout(requestTimeout)
                 .header("Authorization", authorization)

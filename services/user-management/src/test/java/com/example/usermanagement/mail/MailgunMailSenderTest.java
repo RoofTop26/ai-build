@@ -97,6 +97,16 @@ class MailgunMailSenderTest {
     }
 
     @Test
+    void disablesClickAndOpenTrackingSoTheResetLinkIsNotRewritten() {
+        sender().send(new MailMessage("a@example.com", "s", "t", "h"));
+
+        Map<String, String> form = parseForm(body.get());
+        assertThat(form).containsEntry("o:tracking", "no")
+                .containsEntry("o:tracking-clicks", "no")
+                .containsEntry("o:tracking-opens", "no");
+    }
+
+    @Test
     void nonSuccessStatusThrowsMailDeliveryException() {
         status = 401;
         assertThatThrownBy(() -> sender().send(new MailMessage("a@example.com", "s", "t", "h")))
