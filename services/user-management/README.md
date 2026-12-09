@@ -43,7 +43,7 @@ override the file.
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Profile `dev` only: creates the first admin on startup if `admins` is empty |
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN` | Required. Mailgun credentials for password reset emails; mail is sent from `no-reply@<MAILGUN_DOMAIN>`. The app refuses to start if either is blank |
 | `MAILGUN_BASE_URL` | Optional, default `https://api.mailgun.net` (EU: `https://api.eu.mailgun.net`) |
-| `PORTAL_URL` | Required. User portal origin used to build reset links (`<PORTAL_URL>/reset-password#token=...`) |
+| `PORTAL_URL` | Required, an absolute `http(s)` URL with a host (checked at startup). User portal origin used to build reset links (`<PORTAL_URL>/reset-password#token=...`) |
 
 Fixed settings, in `application.yml` under `auth.*`:
 

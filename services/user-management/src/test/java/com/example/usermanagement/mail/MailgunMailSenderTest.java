@@ -1,6 +1,7 @@
 package com.example.usermanagement.mail;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
@@ -139,6 +140,23 @@ class MailgunMailSenderTest {
     void blankPortalUrlIsRejected() {
         assertThatThrownBy(() -> new MailgunMailSender(props("k", "d.com", null)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("PORTAL_URL");
+    }
+
+    @Test
+    void portalUrlThatIsNotAnAbsoluteHttpUrlIsRejected() {
+        for (String bad : new String[] {"portal.example.com", "/reset", "ftp://portal.example.com", "http://",
+                "javascript:alert(1)", "http://bad host"}) {
+            assertThatThrownBy(() -> new MailgunMailSender(props("k", "d.com", bad)))
+                    .as(bad).isInstanceOf(IllegalStateException.class).hasMessageContaining("PORTAL_URL");
+        }
+    }
+
+    @Test
+    void absoluteHttpAndHttpsPortalUrlsAreAccepted() {
+        for (String ok : new String[] {"http://localhost:5174", "https://portal.example.com",
+                "https://example.com/portal/"}) {
+            assertThatCode(() -> new MailgunMailSender(props("k", "d.com", ok))).as(ok).doesNotThrowAnyException();
+        }
     }
 
     @Test

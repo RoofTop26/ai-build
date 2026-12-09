@@ -2,6 +2,7 @@ package com.example.usermanagement.mail;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -37,6 +38,7 @@ public class MailgunMailSender implements MailSender {
         requireText(properties.apiKey(), "MAILGUN_API_KEY");
         requireText(properties.domain(), "MAILGUN_DOMAIN");
         requireText(properties.portalUrl(), "PORTAL_URL");
+        requireHttpUrl(properties.portalUrl());
         String base = normalizedBase(properties.baseUrl());
         this.messagesUri = URI.create(base + "/v3/" + properties.domain() + "/messages");
         this.authorization = "Basic " + Base64.getEncoder()
@@ -56,6 +58,21 @@ public class MailgunMailSender implements MailSender {
             throw new IllegalStateException("MAILGUN_BASE_URL must be an http(s) URL with a host");
         }
         return base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+    }
+
+    /** The reset link is built from PORTAL_URL, so it must be an absolute http(s) URL with a host. */
+    private static void requireHttpUrl(String portalUrl) {
+        URI uri;
+        try {
+            uri = new URI(portalUrl.strip());
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException("PORTAL_URL must be an absolute http(s) URL with a host");
+        }
+        String scheme = uri.getScheme();
+        boolean httpScheme = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+        if (!httpScheme || uri.getHost() == null) {
+            throw new IllegalStateException("PORTAL_URL must be an absolute http(s) URL with a host");
+        }
     }
 
     URI messagesUri() {
