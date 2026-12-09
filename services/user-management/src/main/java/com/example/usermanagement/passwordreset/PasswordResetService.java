@@ -100,13 +100,13 @@ public class PasswordResetService {
             throw new InvalidResetTokenException();
         }
         Long id = claims.accountId();
-        User user = users.findById(id).orElse(null);
+        User user = users.findByIdForUpdate(id).orElse(null);
         if (user == null || !fingerprintMatches(claims.fingerprint(), PasswordFingerprint.of(user.getPassword()))) {
             failed(id, ip);
             throw new InvalidResetTokenException();
         }
         user.applyPasswordReset(encoder.encode(newPassword), LocalDateTime.ofInstant(clock.instant(), DB_ZONE));
-        users.save(user);
+        users.saveAndFlush(user);
         revocations.revokeAllSessions(AccountRealm.USER, id);
         attempts.clear(AccountRealm.USER, user.getUsername());
         audit.record(AccountRealm.USER, AuditEventType.PASSWORD_RESET, user.getUsername(), id, null, ip);

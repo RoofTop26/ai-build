@@ -187,14 +187,14 @@ class PasswordResetServiceTest {
     @Test
     void resetSucceedsOnceAndRevokesSessionsAndClearsLockout() {
         User u = user(7L, encoder.encode("old-password"));
-        when(users.findById(7L)).thenReturn(Optional.of(u));
+        when(users.findByIdForUpdate(7L)).thenReturn(Optional.of(u));
         String token = tokenFor(u);
 
         service.resetPassword(token, "new-password", "1.2.3.4");
 
         assertThat(encoder.matches("new-password", u.getPassword())).isTrue();
         assertThat(u.isEmailVerified()).isTrue();
-        verify(users).save(u);
+        verify(users).saveAndFlush(u);
         verify(revocations).revokeAllSessions(AccountRealm.USER, 7L);
         verify(attempts).clear(AccountRealm.USER, "alice");
         verify(audit).record(AccountRealm.USER, AuditEventType.PASSWORD_RESET, "alice", 7L, null, "1.2.3.4");
@@ -204,7 +204,7 @@ class PasswordResetServiceTest {
     @Test
     void secondUseOfSameTokenIsRejected() {
         User u = user(7L, encoder.encode("old-password"));
-        when(users.findById(7L)).thenReturn(Optional.of(u));
+        when(users.findByIdForUpdate(7L)).thenReturn(Optional.of(u));
         String token = tokenFor(u);
         service.resetPassword(token, "new-password", "1.2.3.4");
 
@@ -217,7 +217,7 @@ class PasswordResetServiceTest {
     @Test
     void resetWorksForNullPasswordUser() {
         User u = user(9L, null);
-        when(users.findById(9L)).thenReturn(Optional.of(u));
+        when(users.findByIdForUpdate(9L)).thenReturn(Optional.of(u));
 
         service.resetPassword(tokenFor(u), "new-password", "1.2.3.4");
 
@@ -230,14 +230,14 @@ class PasswordResetServiceTest {
                 .isInstanceOf(InvalidResetTokenException.class);
 
         verify(audit).record(AccountRealm.USER, AuditEventType.PASSWORD_RESET_FAILED, null, null, null, "1.2.3.4");
-        verify(users, never()).save(any());
+        verify(users, never()).saveAndFlush(any());
         verifyNoInteractions(revocations, attempts);
     }
 
     @Test
     void unknownUserIsRejected() {
         String token = tokens.issueReset(99L, PasswordFingerprint.of("x")).value();
-        when(users.findById(99L)).thenReturn(Optional.empty());
+        when(users.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.resetPassword(token, "new-password", "1.2.3.4"))
                 .isInstanceOf(InvalidResetTokenException.class);
@@ -248,13 +248,13 @@ class PasswordResetServiceTest {
     @Test
     void fingerprintMismatchIsRejected() {
         User u = user(7L, "$2a$04$current");
-        when(users.findById(7L)).thenReturn(Optional.of(u));
+        when(users.findByIdForUpdate(7L)).thenReturn(Optional.of(u));
         String token = tokens.issueReset(7L, PasswordFingerprint.of("$2a$04$stale")).value();
 
         assertThatThrownBy(() -> service.resetPassword(token, "new-password", "1.2.3.4"))
                 .isInstanceOf(InvalidResetTokenException.class);
 
-        verify(users, never()).save(any());
+        verify(users, never()).saveAndFlush(any());
         verifyNoInteractions(revocations, attempts);
     }
 }
