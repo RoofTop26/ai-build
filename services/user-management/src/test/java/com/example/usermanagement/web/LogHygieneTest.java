@@ -3,6 +3,7 @@ package com.example.usermanagement.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -17,6 +18,10 @@ import com.example.usermanagement.auth.AdminAuthController;
 import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.LoginAttemptService;
 import com.example.usermanagement.auth.UserAuthController;
+import com.example.usermanagement.config.AsyncConfig;
+import com.example.usermanagement.mail.MailMessage;
+import com.example.usermanagement.mail.MailSender;
+import com.example.usermanagement.mail.MailgunProperties;
 import com.example.usermanagement.passwordreset.ForgotPasswordLimiter;
 import com.example.usermanagement.passwordreset.PasswordResetController;
 import com.example.usermanagement.passwordreset.PasswordResetMailer;
@@ -26,6 +31,7 @@ import com.example.usermanagement.user.UserAccountDirectory;
 import com.example.usermanagement.user.UserRepository;
 import com.example.usermanagement.user.UserStatus;
 import org.springframework.beans.BeanUtils;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import com.example.usermanagement.support.AuthFlow;
 import com.example.usermanagement.support.TestJwt;
 import java.io.IOException;
@@ -57,9 +63,10 @@ import org.springframework.test.web.servlet.MockMvc;
 @ExtendWith(OutputCaptureExtension.class)
 @WebMvcTest(controllers = {AdminAuthController.class, UserAuthController.class, PasswordResetController.class},
         properties = {
-        "auth.jwt.secret=" + TestJwt.SECRET, "logging.level.root=DEBUG"})
+        "auth.jwt.secret=" + TestJwt.SECRET, "logging.level.root=DEBUG", "mailgun.portal-url=http://portal.test"})
 @Import({WebTestConfig.class, AuthService.class, AdminAccountDirectory.class, UserAccountDirectory.class,
-        PasswordResetService.class})
+        PasswordResetService.class, PasswordResetMailer.class, AsyncConfig.class})
+@EnableConfigurationProperties(MailgunProperties.class)
 class LogHygieneTest {
 
     private static final String PASSWORD = "Sup3r-Secret-Pa55";
@@ -86,9 +93,9 @@ class LogHygieneTest {
     @MockitoBean
     ForgotPasswordLimiter limiter;
 
-    /** Captures the token that would be mailed; the real mailer would put it in a link. */
+    /** Only the provider call is faked: the real mailer builds the link, so the log check below can fail. */
     @MockitoBean
-    PasswordResetMailer mailer;
+    MailSender mailSender;
 
     @Test
     void mainSourcesUseSlf4jOnly() throws IOException {
@@ -177,21 +184,25 @@ class LogHygieneTest {
         mvc.perform(post("/portal/forgot-password").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"alice@example.com\"}"))
                 .andExpect(status().isAccepted());
-        ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
-        verify(mailer).sendResetLink(eq("alice@example.com"), token.capture());
+        ArgumentCaptor<MailMessage> mail = ArgumentCaptor.forClass(MailMessage.class);
+        verify(mailSender, timeout(5000)).send(mail.capture());
+        java.util.regex.Matcher link = java.util.regex.Pattern
+                .compile("http://portal\\.test/reset-password#token=(\\S+)").matcher(mail.getValue().text());
+        assertThat(link.find()).as("link in mail text").isTrue();
+        String tokenValue = link.group(1);
 
         String newPassword = "Brand-New-Pa55";
         mvc.perform(post("/portal/reset-password").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"token\":\"" + token.getValue() + "\",\"newPassword\":\""
+                        .content("{\"token\":\"" + tokenValue + "\",\"newPassword\":\""
                                 + newPassword + "\"}"))
                 .andExpect(status().isNoContent());
         mvc.perform(post("/portal/reset-password").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"token\":\"" + token.getValue() + "\",\"newPassword\":\""
+                        .content("{\"token\":\"" + tokenValue + "\",\"newPassword\":\""
                                 + newPassword + "\"}"))
                 .andExpect(status().isBadRequest());
 
         assertThat(output.getAll())
-                .doesNotContain(token.getValue())
+                .doesNotContain(tokenValue)
                 .doesNotContain("reset-password#")
                 .doesNotContain(PASSWORD)
                 .doesNotContain(newPassword)
