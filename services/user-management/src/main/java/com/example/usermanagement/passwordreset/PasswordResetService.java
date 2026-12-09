@@ -108,7 +108,7 @@ public class PasswordResetService {
         user.applyPasswordReset(encoder.encode(newPassword), LocalDateTime.ofInstant(clock.instant(), DB_ZONE));
         users.save(user);
         revocations.revokeAllSessions(AccountRealm.USER, id);
-        attempts.recordSuccess(AccountRealm.USER, user.getUsername());
+        attempts.clear(AccountRealm.USER, user.getUsername());
         audit.record(AccountRealm.USER, AuditEventType.PASSWORD_RESET, user.getUsername(), id, null, ip);
     }
 

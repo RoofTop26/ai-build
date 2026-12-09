@@ -165,6 +165,7 @@ class LoginAttemptServiceTest {
             assertThatThrownBy(() -> broken.acquire(AccountRealm.ADMIN, "admin")).isInstanceOf(ServiceUnavailableException.class);
             assertThatThrownBy(() -> broken.recordFailure(AccountRealm.ADMIN, "admin")).isInstanceOf(ServiceUnavailableException.class);
             assertThatThrownBy(() -> broken.recordSuccess(AccountRealm.ADMIN, "admin")).isInstanceOf(ServiceUnavailableException.class);
+            assertThatThrownBy(() -> broken.clear(AccountRealm.USER, "alice")).isInstanceOf(ServiceUnavailableException.class);
         } finally {
             down.destroy();
         }
@@ -189,6 +190,20 @@ class LoginAttemptServiceTest {
         }
         assertThat(redis.hasKey("user-login:lock:alice")).isTrue();
         assertThat(redis.hasKey("admin-login:lock:alice")).isFalse();
+    }
+
+    @Test
+    void clearRemovesBothFailAndLockKeys() {
+        for (int i = 1; i <= 5; i++) {
+            failUser("alice");
+        }
+        assertThat(redis.hasKey("user-login:lock:alice")).isTrue();
+
+        service.clear(AccountRealm.USER, "  Alice ");
+
+        assertThat(redis.hasKey("user-login:lock:alice")).isFalse();
+        assertThat(redis.hasKey("user-login:fail:alice")).isFalse();
+        assertThat(service.acquire(AccountRealm.USER, "alice")).isEqualTo(Duration.ZERO);
     }
 
     @Test

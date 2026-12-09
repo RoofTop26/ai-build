@@ -196,7 +196,7 @@ class PasswordResetServiceTest {
         assertThat(u.isEmailVerified()).isTrue();
         verify(users).save(u);
         verify(revocations).revokeAllSessions(AccountRealm.USER, 7L);
-        verify(attempts).recordSuccess(AccountRealm.USER, "alice");
+        verify(attempts).clear(AccountRealm.USER, "alice");
         verify(audit).record(AccountRealm.USER, AuditEventType.PASSWORD_RESET, "alice", 7L, null, "1.2.3.4");
         assertThat((LocalDateTime) ReflectionTestUtils.getField(u, "updatedAt")).isEqualTo(LocalDateTime.of(2026, 12, 7, 15, 0));
     }

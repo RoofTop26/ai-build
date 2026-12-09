@@ -78,6 +78,16 @@ public class LoginAttemptService {
         }
     }
 
+    /** Removes both the failure counter and the lock, e.g. after a password reset. */
+    public void clear(AccountRealm realm, String username) {
+        String user = normalize(username);
+        try {
+            redis.delete(List.of(failKey(realm, user), lockKey(realm, user)));
+        } catch (RuntimeException e) {
+            throw new ServiceUnavailableException();
+        }
+    }
+
     private Duration run(RedisScript<Long> script, AccountRealm realm, String username) {
         String user = normalize(username);
         Long millis;
