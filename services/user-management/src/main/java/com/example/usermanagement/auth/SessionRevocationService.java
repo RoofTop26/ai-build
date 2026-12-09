@@ -13,7 +13,8 @@ import org.springframework.stereotype.Service;
 /**
  * Server-side session state in Redis (data-model.md): {@code revoked:sid:<sid>} marks an ended session for the
  * maximum session life; {@code revoked:jti:<jti>} holds the rotation time (epoch ms) of a used refresh token for
- * its remaining life. Any Redis error fails closed with {@link ServiceUnavailableException}.
+ * its remaining life; {@code revoked:account:<role>:<id>} holds an account-wide cut-off (see
+ * {@link #revokeAllSessions}). Any Redis error fails closed with {@link ServiceUnavailableException}.
  */
 @Service
 public class SessionRevocationService {
@@ -25,6 +26,28 @@ public class SessionRevocationService {
             redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
             return false
             """, String.class);
+
+    private static final String MILLIS_PREFIX = "ms:";
+
+    /**
+     * KEYS: account cut-off key. ARGV: cut-off epoch ms, ttl ms. Stores {@code ms:<epochMillis>} unless the stored
+     * cut-off (either format, see {@link #parseCutoff}) is already at or after it. Returns 1 if written, else 0.
+     */
+    private static final RedisScript<Long> RAISE_CUTOFF = RedisScript.of("""
+            local current = redis.call('GET', KEYS[1])
+            if current then
+              local stored
+              if string.sub(current, 1, 3) == 'ms:' then
+                stored = tonumber(string.sub(current, 4))
+              else
+                local seconds = tonumber(current)
+                if seconds then stored = seconds * 1000 + 999 end
+              end
+              if stored and stored >= tonumber(ARGV[1]) then return 0 end
+            end
+            redis.call('SET', KEYS[1], 'ms:' .. ARGV[1], 'PX', ARGV[2])
+            return 1
+            """, Long.class);
 
     private final StringRedisTemplate redis;
     private final Duration sessionLife;
@@ -53,20 +76,45 @@ public class SessionRevocationService {
     }
 
     /**
-     * Ends every session of an account: tokens issued at or before now (whole seconds) are refused. The cut-off
-     * lives for the maximum session life, after which every older token has expired anyway.
+     * Ends every session of an account by storing a cut-off for the maximum session life, after which every older
+     * token has expired anyway. The cut-off is the current instant in epoch milliseconds, stored as
+     * {@code ms:<epochMillis>}; a stored cut-off is never lowered (a later one replaces it, an earlier one is
+     * ignored), so the in-transaction and after-commit writes of a password reset can arrive in any order.
      */
     public void revokeAllSessions(AccountRealm realm, long accountId) {
         try {
-            redis.opsForValue().set(accountKey(realm, accountId), String.valueOf(clock.instant().getEpochSecond()),
-                    sessionLife);
+            redis.execute(RAISE_CUTOFF, List.of(accountKey(realm, accountId)),
+                    String.valueOf(clock.instant().toEpochMilli()), String.valueOf(sessionLife.toMillis()));
         } catch (RuntimeException e) {
             throw new ServiceUnavailableException();
         }
     }
 
-    /** True when a cut-off exists for the account and the token was issued at or before it. */
+    /**
+     * True when a cut-off exists for the account and the token was issued at or before it. JWT {@code iat} has
+     * whole-second precision, so the comparison is by second and inclusive: a token issued in the cut-off's second
+     * is refused.
+     */
     public boolean isRevokedByCutoff(AccountRealm realm, long accountId, Instant issuedAt) {
+        return cutoffMillis(realm, accountId)
+                .map(cutoff -> issuedAt.getEpochSecond() <= Math.floorDiv(cutoff, 1000L))
+                .orElse(false);
+    }
+
+    /**
+     * True when a cut-off exists for the account and a sign-in that started at {@code start} began at or before it
+     * (millisecond precision): the password it checked may be the one the cut-off replaced.
+     */
+    public boolean startedAtOrBeforeCutoff(AccountRealm realm, long accountId, Instant start) {
+        return cutoffMillis(realm, accountId).map(cutoff -> start.toEpochMilli() <= cutoff).orElse(false);
+    }
+
+    /**
+     * The stored cut-off in epoch ms. Values written before the millisecond format are plain epoch seconds and are
+     * read as the last millisecond of that second, which keeps their inclusive whole-second meaning. An unreadable
+     * value fails closed (treated as "now or later").
+     */
+    private Optional<Long> cutoffMillis(AccountRealm realm, long accountId) {
         String cutoff;
         try {
             cutoff = redis.opsForValue().get(accountKey(realm, accountId));
@@ -74,14 +122,20 @@ public class SessionRevocationService {
             throw new ServiceUnavailableException();
         }
         if (cutoff == null) {
-            return false;
+            return Optional.empty();
         }
         try {
-            return issuedAt.getEpochSecond() <= Long.parseLong(cutoff);
+            return Optional.of(parseCutoff(cutoff));
         } catch (NumberFormatException e) {
-            // Unreadable marker: fail closed.
-            return true;
+            return Optional.of(Long.MAX_VALUE);
         }
+    }
+
+    private static long parseCutoff(String value) {
+        if (value.startsWith(MILLIS_PREFIX)) {
+            return Long.parseLong(value.substring(MILLIS_PREFIX.length()));
+        }
+        return Math.addExact(Math.multiplyExact(Long.parseLong(value), 1000L), 999L);
     }
 
     /**

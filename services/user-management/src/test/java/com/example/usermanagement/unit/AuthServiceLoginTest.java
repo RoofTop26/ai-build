@@ -25,8 +25,10 @@ import com.example.usermanagement.auth.SessionRevocationService;
 import com.example.usermanagement.auth.TokenService;
 import com.example.usermanagement.config.AuthProperties;
 import com.example.usermanagement.config.PasswordResetProperties;
+import com.example.usermanagement.support.MutableClock;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +48,8 @@ class AuthServiceLoginTest {
             Duration.ofHours(24), Duration.ofSeconds(10));
     private final TokenService tokens = new TokenService(jwt, new PasswordResetProperties(Duration.ofMinutes(15),
             Duration.ofSeconds(60), 10, Duration.ofHours(1)), Clock.systemUTC());
+    private final SessionRevocationService revocations = mock(SessionRevocationService.class);
+    private final MutableClock clock = new MutableClock(Instant.now());
     private final FakeDirectory admins = new FakeDirectory(AccountRealm.ADMIN);
     private final FakeDirectory users = new FakeDirectory(AccountRealm.USER);
     private AuthService service;
@@ -55,8 +59,8 @@ class AuthServiceLoginTest {
     void setUp() {
         when(attempts.acquire(any(), anyString())).thenReturn(Duration.ZERO);
         when(attempts.recordFailure(any(), anyString())).thenReturn(Duration.ZERO);
-        service = new AuthService(List.of(admins, users), encoder, tokens, audit, attempts,
-                mock(SessionRevocationService.class), jwt, Clock.systemUTC());
+        service = new AuthService(List.of(admins, users), encoder, tokens, audit, attempts, revocations, jwt,
+                clock);
         admin = admins.add(new AuthAccount(5L, "admin", null, encoder.encode("correct-pass"), true));
     }
 
@@ -232,6 +236,40 @@ class AuthServiceLoginTest {
                 .isEqualTo(InvalidCredentialsException.MESSAGE);
     }
 
+    // ---- 003 R11 #2: a sign-in that raced a password reset
+
+    @Test
+    void loginThatStartedAtOrBeforeTheResetCutoffIsRefusedWithoutCountingAFailure() {
+        user(19L, "dave", "user-pass", true);
+        Instant authStart = clock.instant();
+        // The account row is read after the start instant was taken; the reset commits during the BCrypt check.
+        users.onLookup = () -> clock.advance(Duration.ofMillis(120));
+        when(revocations.startedAtOrBeforeCutoff(AccountRealm.USER, 19L, authStart)).thenReturn(true);
+
+        assertThat(catchMessage(() -> service.login(AccountRealm.USER, "dave", "user-pass", "10.0.0.4")))
+                .isEqualTo(InvalidCredentialsException.MESSAGE);
+
+        verify(revocations).startedAtOrBeforeCutoff(AccountRealm.USER, 19L, authStart);
+        verify(attempts, never()).recordFailure(any(), anyString());
+        verify(attempts, never()).recordSuccess(any(), anyString());
+        verify(audit).record(eq(AccountRealm.USER), eq(AuditEventType.LOGIN_FAILURE), eq("dave"), eq(19L), isNull(),
+                eq("10.0.0.4"));
+        verify(audit, never()).record(any(), eq(AuditEventType.LOGIN_SUCCESS), any(), any(), any(), any());
+    }
+
+    @Test
+    void loginThatStartedAfterTheResetCutoffSucceeds() {
+        user(20L, "erin", "user-pass", true);
+        Instant authStart = clock.instant();
+        when(revocations.startedAtOrBeforeCutoff(AccountRealm.USER, 20L, authStart)).thenReturn(false);
+
+        AuthService.LoginResult result = service.login(AccountRealm.USER, "erin", "user-pass", null);
+
+        assertThat(result.account().id()).isEqualTo(20L);
+        verify(revocations).startedAtOrBeforeCutoff(AccountRealm.USER, 20L, authStart);
+        verify(attempts).recordSuccess(AccountRealm.USER, "erin");
+    }
+
     private static String catchMessage(Runnable r) {
         try {
             r.run();
@@ -247,6 +285,7 @@ class AuthServiceLoginTest {
         private final AccountRealm realm;
         private final Map<String, AuthAccount> byUsername = new HashMap<>();
         final List<String> lookups = new java.util.ArrayList<>();
+        Runnable onLookup = () -> { };
 
         FakeDirectory(AccountRealm realm) {
             this.realm = realm;
@@ -265,6 +304,7 @@ class AuthServiceLoginTest {
         @Override
         public Optional<AuthAccount> findByNormalizedUsername(String username) {
             lookups.add(username);
+            onLookup.run();
             return Optional.ofNullable(byUsername.get(username));
         }
 

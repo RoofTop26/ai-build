@@ -67,6 +67,9 @@ public class AuthService {
         if (password == null || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
             fail(realm, username, null, ip);
         }
+        // Taken before the account (and its password hash) is read: a password reset whose cut-off is at or after
+        // this instant may have replaced the hash this attempt is about to check.
+        Instant authStart = clock.instant();
         AuthAccount account = directory(realm).findByNormalizedUsername(username).orElse(null);
         // Realms that reveal inactivity (users) still check the password of an inactive account; the others
         // treat it like an unknown username (001).
@@ -84,8 +87,13 @@ public class AuthService {
             audit.record(realm, AuditEventType.LOGIN_INACTIVE, username, account.id(), null, ip);
             throw new AccountInactiveException();
         }
-        attempts.recordSuccess(realm, username);
         TokenPair pair = tokens.issueForLogin(realm, account.id());
+        // Checked after the tokens are issued: either this read sees the reset's cut-off, or the cut-off is written
+        // later and is then at or after the tokens' iat, so the token checks refuse them.
+        if (revocations.startedAtOrBeforeCutoff(realm, account.id(), authStart)) {
+            supersededByReset(realm, username, account.id(), ip);
+        }
+        attempts.recordSuccess(realm, username);
         audit.record(realm, AuditEventType.LOGIN_SUCCESS, username, account.id(), pair.sessionId(), ip);
         return new LoginResult(account, pair);
     }
@@ -166,6 +174,16 @@ public class AuthService {
             audit.record(realm, AuditEventType.LOCKED, username, accountId, null, ip);
         }
         // The failure that reaches the limit still answers with the generic error; the next attempt gets 429.
+        throw new InvalidCredentialsException();
+    }
+
+    /**
+     * The password matched a hash that a concurrent password reset has replaced. Answer like bad credentials but
+     * leave the lockout counter as the attempt reservation left it: the caller did know the (old) password, so it
+     * is not counted as a failure, and not cleared either.
+     */
+    private void supersededByReset(AccountRealm realm, String username, long accountId, String ip) {
+        audit.record(realm, AuditEventType.LOGIN_FAILURE, username, accountId, null, ip);
         throw new InvalidCredentialsException();
     }
 

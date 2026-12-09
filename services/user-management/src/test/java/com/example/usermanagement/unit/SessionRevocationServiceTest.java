@@ -103,13 +103,68 @@ class SessionRevocationServiceTest {
     }
 
     @Test
-    void revokeAllSessionsStoresTheCutoffInSecondsFor24Hours() {
+    void revokeAllSessionsStoresTheCutoffInMillisecondsFor24Hours() {
         service.revokeAllSessions(AccountRealm.USER, 7L);
 
-        assertThat(redis.opsForValue().get("revoked:account:USER:7"))
-                .isEqualTo(String.valueOf(clock.instant().getEpochSecond()));
+        assertThat(redis.opsForValue().get("revoked:account:USER:7")).isEqualTo("ms:" + clock.millis());
         assertThat(redis.getExpire("revoked:account:USER:7")).isBetween(Duration.ofHours(24).toSeconds() - 2,
                 Duration.ofHours(24).toSeconds());
+    }
+
+    @Test
+    void aLaterCutoffRaisesTheStoredValueButAnEarlierOneNeverLowersIt() {
+        Instant first = clock.instant();
+        clock.advance(Duration.ofMillis(1500));
+        service.revokeAllSessions(AccountRealm.USER, 7L);
+        Instant later = clock.instant();
+
+        new SessionRevocationService(redis, JWT, new MutableClock(first)).revokeAllSessions(AccountRealm.USER, 7L);
+        assertThat(redis.opsForValue().get("revoked:account:USER:7")).isEqualTo("ms:" + later.toEpochMilli());
+
+        clock.advance(Duration.ofMillis(250));
+        service.revokeAllSessions(AccountRealm.USER, 7L);
+        assertThat(redis.opsForValue().get("revoked:account:USER:7")).isEqualTo("ms:" + clock.millis());
+    }
+
+    @Test
+    void loginStartedAtOrBeforeTheCutoffMillisecondIsSuperseded() {
+        Instant cutoff = clock.instant();
+        assertThat(service.startedAtOrBeforeCutoff(AccountRealm.USER, 7L, cutoff.minusSeconds(5))).isFalse();
+
+        service.revokeAllSessions(AccountRealm.USER, 7L);
+
+        assertThat(service.startedAtOrBeforeCutoff(AccountRealm.USER, 7L, cutoff.minusMillis(400))).isTrue();
+        assertThat(service.startedAtOrBeforeCutoff(AccountRealm.USER, 7L, cutoff)).isTrue();
+        assertThat(service.startedAtOrBeforeCutoff(AccountRealm.USER, 7L, cutoff.plusMillis(1))).isFalse();
+        assertThat(service.startedAtOrBeforeCutoff(AccountRealm.ADMIN, 7L, cutoff)).isFalse();
+    }
+
+    @Test
+    void legacySecondsCutoffIsStillReadAsTheWholeSecond() {
+        long second = clock.instant().getEpochSecond();
+        redis.opsForValue().set("revoked:account:USER:7", String.valueOf(second));
+
+        assertThat(service.isRevokedByCutoff(AccountRealm.USER, 7L, Instant.ofEpochSecond(second))).isTrue();
+        assertThat(service.isRevokedByCutoff(AccountRealm.USER, 7L, Instant.ofEpochSecond(second + 1))).isFalse();
+        assertThat(service.startedAtOrBeforeCutoff(AccountRealm.USER, 7L, Instant.ofEpochMilli(second * 1000 + 999)))
+                .isTrue();
+        assertThat(service.startedAtOrBeforeCutoff(AccountRealm.USER, 7L, Instant.ofEpochSecond(second + 1)))
+                .isFalse();
+
+        // A cut-off in the same second does not lower the legacy value; one in a later second replaces it.
+        service.revokeAllSessions(AccountRealm.USER, 7L);
+        assertThat(redis.opsForValue().get("revoked:account:USER:7")).isEqualTo(String.valueOf(second));
+        clock.advance(Duration.ofSeconds(1));
+        service.revokeAllSessions(AccountRealm.USER, 7L);
+        assertThat(redis.opsForValue().get("revoked:account:USER:7")).isEqualTo("ms:" + clock.millis());
+    }
+
+    @Test
+    void unreadableCutoffFailsClosed() {
+        redis.opsForValue().set("revoked:account:USER:7", "garbage");
+
+        assertThat(service.isRevokedByCutoff(AccountRealm.USER, 7L, clock.instant().plusSeconds(60))).isTrue();
+        assertThat(service.startedAtOrBeforeCutoff(AccountRealm.USER, 7L, clock.instant().plusSeconds(60))).isTrue();
     }
 
     @Test
@@ -143,6 +198,8 @@ class SessionRevocationServiceTest {
             assertThatThrownBy(() -> broken.revokeAllSessions(AccountRealm.USER, 1L))
                     .isInstanceOf(ServiceUnavailableException.class);
             assertThatThrownBy(() -> broken.isRevokedByCutoff(AccountRealm.USER, 1L, clock.instant()))
+                    .isInstanceOf(ServiceUnavailableException.class);
+            assertThatThrownBy(() -> broken.startedAtOrBeforeCutoff(AccountRealm.USER, 1L, clock.instant()))
                     .isInstanceOf(ServiceUnavailableException.class);
         } finally {
             down.destroy();

@@ -25,6 +25,8 @@ import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Forgot-password request and reset (design 6.3, 6.5). Never logs tokens, links, passwords or email addresses. */
 @Service
@@ -107,9 +109,34 @@ public class PasswordResetService {
         }
         user.applyPasswordReset(encoder.encode(newPassword), LocalDateTime.ofInstant(clock.instant(), DB_ZONE));
         users.saveAndFlush(user);
+        // Fail closed: a Redis error here rolls the reset back (503).
         revocations.revokeAllSessions(AccountRealm.USER, id);
+        raiseCutoffAfterCommit(id);
         attempts.clear(AccountRealm.USER, user.getUsername());
         audit.record(AccountRealm.USER, AuditEventType.PASSWORD_RESET, user.getUsername(), id, null, ip);
+    }
+
+    /**
+     * Writes the cut-off again once the new hash is committed, at the commit instant (the store keeps the later
+     * value). A sign-in that read the old hash before the commit started before this cut-off and is refused
+     * (AuthService). The reset is already committed, so a Redis error here is logged and not thrown; the
+     * in-transaction cut-off still ends every earlier session.
+     */
+    private void raiseCutoffAfterCommit(long accountId) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    revocations.revokeAllSessions(AccountRealm.USER, accountId);
+                } catch (RuntimeException e) {
+                    log.warn("Could not raise the session cut-off after a password reset (account {}): {}", accountId,
+                            e.getClass().getSimpleName());
+                }
+            }
+        });
     }
 
     private void failed(Long accountId, String ip) {

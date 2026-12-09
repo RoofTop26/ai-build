@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -18,6 +20,7 @@ import com.example.usermanagement.audit.AuditService;
 import com.example.usermanagement.auth.AccountRealm;
 import com.example.usermanagement.auth.LoginAttemptService;
 import com.example.usermanagement.auth.PasswordFingerprint;
+import com.example.usermanagement.auth.ServiceUnavailableException;
 import com.example.usermanagement.auth.SessionRevocationService;
 import com.example.usermanagement.auth.TokenService;
 import com.example.usermanagement.config.AuthProperties;
@@ -33,6 +36,8 @@ import com.example.usermanagement.user.UserRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +49,8 @@ import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 class PasswordResetServiceTest {
 
@@ -199,6 +206,54 @@ class PasswordResetServiceTest {
         verify(attempts).clear(AccountRealm.USER, "alice");
         verify(audit).record(AccountRealm.USER, AuditEventType.PASSWORD_RESET, "alice", 7L, null, "1.2.3.4");
         assertThat((LocalDateTime) ReflectionTestUtils.getField(u, "updatedAt")).isEqualTo(LocalDateTime.of(2026, 12, 7, 15, 0));
+    }
+
+    @Test
+    void afterCommitTheCutoffIsWrittenAgainAtTheCommitInstant() {
+        User u = user(7L, encoder.encode("old-password"));
+        when(users.findByIdForUpdate(7L)).thenReturn(Optional.of(u));
+        List<Instant> writes = new ArrayList<>();
+        doAnswer(inv -> writes.add(clock.instant())).when(revocations).revokeAllSessions(AccountRealm.USER, 7L);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.resetPassword(tokenFor(u), "new-password", "1.2.3.4");
+            assertThat(writes).containsExactly(START);
+
+            clock.advance(Duration.ofMillis(800)); // commit happens later than the in-transaction write
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        assertThat(writes).containsExactly(START, START.plusMillis(800));
+    }
+
+    @Test
+    void anAfterCommitCutoffFailureIsSwallowedBecauseTheResetIsAlreadyCommitted() {
+        User u = user(7L, encoder.encode("old-password"));
+        when(users.findByIdForUpdate(7L)).thenReturn(Optional.of(u));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.resetPassword(tokenFor(u), "new-password", "1.2.3.4");
+            doThrow(new ServiceUnavailableException()).when(revocations).revokeAllSessions(AccountRealm.USER, 7L);
+
+            assertThatCode(() -> TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit)).doesNotThrowAnyException();
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void anInTransactionCutoffFailurePropagatesSoTheResetRollsBack() {
+        User u = user(7L, encoder.encode("old-password"));
+        when(users.findByIdForUpdate(7L)).thenReturn(Optional.of(u));
+        doThrow(new ServiceUnavailableException()).when(revocations).revokeAllSessions(AccountRealm.USER, 7L);
+
+        assertThatThrownBy(() -> service.resetPassword(tokenFor(u), "new-password", "1.2.3.4"))
+                .isInstanceOf(ServiceUnavailableException.class);
     }
 
     @Test
