@@ -119,7 +119,9 @@ Real-Mailgun check of password reset. Needs credentials, so it is run by a perso
 4. Set a new password: the page goes to `/login?reset=1`, and the new password signs in.
 5. The old password no longer signs in, and sessions opened before the reset are cut off.
 
-Result: `Pending`
+Result (2026-12-09, Mailgun sandbox domain, local portal): steps 1–4 passed, and the old password was refused.
+The cut-off of sessions opened before the reset was not exercised by hand; `PasswordResetFlowIT` covers it.
+With a sandbox domain, mail only reaches the recipients authorised in Mailgun.
 
 ## Run
 
