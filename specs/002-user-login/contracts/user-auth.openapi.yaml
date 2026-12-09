@@ -3,7 +3,7 @@ info:
   title: User Portal Auth API
   version: 1.0.0
   description: >
-    Contract for user portal login, renewal, logout. Legacy path /portal/login retained (username sign-in);
+    Contract for user portal login, renewal, logout, and (feature 003) forgot / reset password. Legacy path /portal/login retained (username sign-in);
     the legacy response LoginResponse(token, username, role) is replaced by the 001 shape (access token in body,
     refresh token in an HttpOnly cookie). Admin endpoints are unchanged except that admin refresh tokens now carry
     a role claim (see research U2).
@@ -58,6 +58,55 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/UserProfile' } } } }
         '401': { description: Missing/invalid/revoked token or account no longer active, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { description: Authenticated but not USER (e.g. admin token), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /portal/forgot-password:
+    post:
+      summary: Request a password reset link by email (feature 003)
+      description: >
+        Public. When the email belongs to exactly one user, a link <PORTAL_URL>/reset-password#token=<jwt> (valid
+        15 min) is mailed asynchronously. Unknown emails, emails still in the per-email cooldown (one mail per 60 s)
+        and mail failures get the same neutral 202 answer. Rate limited per client IP (10 requests per hour; the IP
+        is the connection's remote address, X-Forwarded-For is not trusted).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ForgotPasswordRequest' }
+      responses:
+        '202':
+          description: Accepted. Always the same body.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageResponse' }
+              example: { message: "Nếu email đã được đăng ký, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu." }
+        '400': { description: 'Validation error (missing, blank, malformed or over-long email): {"error":"Dữ liệu không hợp lệ"}', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429':
+          description: 'Per-IP limit reached: {"error":"Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau."}'
+          headers:
+            Retry-After: { schema: { type: integer, minimum: 1 }, description: Seconds until the IP window allows a new request (rounded up) }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '503': { description: Redis unavailable - fail closed, nothing is mailed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /portal/reset-password:
+    post:
+      summary: Set a new password with a reset token (feature 003)
+      description: >
+        Public, not rate limited. The token is single-use: it carries a fingerprint of the password hash it was
+        issued for, so it stops working once any password change is committed. On success the password is replaced,
+        users.email_verified is set to true (an INACTIVE user whose email was not verified becomes ACTIVE), the user
+        portal lockout is cleared and every user portal session of the account is revoked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordRequest' }
+      responses:
+        '204': { description: Password changed }
+        '400':
+          description: >
+            Either '{"error":"Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn"}' (token invalid, expired, already
+            used, for an unknown account, or not a reset token) or '{"error":"Dữ liệu không hợp lệ"}' (validation:
+            blank token, password shorter than 6 characters or longer than 72 UTF-8 bytes, malformed body).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '503': { description: Redis unavailable - fail closed, the reset is rolled back and the password is unchanged, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -83,6 +132,22 @@ components:
         username: { type: string }
         name: { type: string, nullable: true }
         role: { type: string, enum: [USER] }
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 255, description: "Matched on LOWER(TRIM(users.email))" }
+    MessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string, minLength: 1, description: "The JWT from the link's #token= fragment (typ=reset, 15 min)" }
+        newPassword: { type: string, minLength: 6, description: "At least 6 characters and at most 72 bytes in UTF-8 (BCrypt limit)" }
     Error:
       type: object
       required: [error]

@@ -55,8 +55,11 @@ Fixed settings, in `application.yml` under `auth.*`:
 Schema changes are Flyway migrations in `src/main/resources/db/migration`. `V1` mirrors the legacy `admins`
 table and is skipped on an existing database (baseline). `V2` adds `admins.active`, a unique username and
 `auth_audit_events`. `V3` mirrors the legacy `users` table (skipped where it exists). `V4` renames
-`auth_audit_events.admin_id` to `account_id` and adds `account_type`. The legacy `users` table is only read, never
-written. Before pointing at an existing database, run the duplicate-username query in
+`auth_audit_events.admin_id` to `account_id` and adds `account_type`. `V5` adds `users.email_verified` (`FALSE` by
+default for new rows; every existing row is set to `TRUE`). The legacy `users` table is written only by a password
+reset, which updates `password`, `email_verified`, `status` and `updated_at` of that one row; any later feature that
+creates or disables users must set `email_verified` (see [data-model.md](../../specs/002-user-login/data-model.md)).
+Before pointing at an existing database, run the duplicate-username query in
 [quickstart.md](../../specs/001-admin-login/quickstart.md). The legacy user-management app must not run against
 the same database.
 
@@ -71,15 +74,37 @@ Flow: `/forgot-password` -> mail with `<PORTAL_URL>/reset-password#token=...` ->
 
 | Endpoint | Result |
 |---|---|
-| `POST /portal/forgot-password` `{email}` | Always `202` with a neutral body (unknown email, per-email limit and mail failure look the same); `429` + `Retry-After` when the per-IP limit is hit |
-| `POST /portal/reset-password` `{token, newPassword}` | `204`; `400` for an invalid/expired/used token or an invalid password |
+| `POST /portal/forgot-password` `{email}` | `202` with a neutral body (unknown email, per-email limit and mail failure look the same), or `429` + `Retry-After` (per-IP limit), or `503` (Redis unavailable); `400` for a malformed email |
+| `POST /portal/reset-password` `{token, newPassword}` | `204`; `400` for an invalid/expired/used token or an invalid password; `503` when Redis is unavailable (the reset is rolled back) |
+
+Contract: [user-auth.openapi.yaml](../../specs/002-user-login/contracts/user-auth.openapi.yaml).
 
 - Rate limits (Redis): 10 requests per IP per hour (`429`), and one mail per email per 60 s (silent; fails closed
   if Redis is down).
 - The token is a signed JWT (`typ=reset`) valid for 15 min. It carries a fingerprint of the current password hash, so
   it is single-use and dies on any password change. Several requested links stay valid until one is used.
 - A successful reset sets `users.email_verified = true` (activating an `INACTIVE` user who never confirmed their
-  email), and revokes every portal session of that user.
+  email), and revokes every portal session of that user: it stores a cut-off `revoked:account:USER:<id>` =
+  `ms:<epochMillis>` (older deployments wrote plain epoch seconds, still read as the end of that second) for 24 h.
+  The cut-off is written inside the reset transaction (a Redis error rolls the reset back, `503`) and again after
+  commit at the commit time; a stored cut-off is never lowered. A sign-in whose password check started at or before
+  the cut-off is refused like a wrong password (it may have checked the old hash), without counting towards the
+  lockout.
+- Tokens are compared with the cut-off by their `iat`, which has whole-second precision, and a token issued in the
+  cut-off's second is refused. So a sign-in in the **same second as the reset** may get a session that is refused
+  right away (`401`); signing in again a moment later works. This is accepted.
+- Auditing: `PASSWORD_RESET_REQUESTED` is written for each request that passes both limits (known or unknown email),
+  `PASSWORD_RESET` / `PASSWORD_RESET_FAILED` for each reset attempt. Requests answered `429` by the per-IP limit and
+  requests suppressed by the per-email cooldown are not audited, so a flood of requests cannot flood the audit table.
+- Client IP: the per-IP limit uses the connection's remote address; `X-Forwarded-For` is deliberately **not**
+  trusted (`server.forward-headers-strategy` is not set), because trusting it without a known proxy list would let any
+  client pick its own IP and bypass the limit. Behind a reverse proxy or load balancer, every client therefore shares
+  the proxy's single bucket (10 requests per hour for everyone). Deployers must configure forwarded-header handling
+  with their trusted proxies for their topology (for example Tomcat's `RemoteIpValve` with `internal-proxies`, or
+  `server.forward-headers-strategy=native` only when the proxy overwrites the header and the service is reachable
+  only through it).
+- Mailgun click and open tracking are turned off per message (`o:tracking=no`), so the link is not rewritten through
+  Mailgun's tracking domain.
 - Mail goes through Mailgun (`MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `PORTAL_URL`; see Configuration). No mail is sent
   from tests.
 
