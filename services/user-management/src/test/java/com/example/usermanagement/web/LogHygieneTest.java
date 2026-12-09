@@ -3,6 +3,7 @@ package com.example.usermanagement.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,6 +17,10 @@ import com.example.usermanagement.auth.AdminAuthController;
 import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.LoginAttemptService;
 import com.example.usermanagement.auth.UserAuthController;
+import com.example.usermanagement.passwordreset.ForgotPasswordLimiter;
+import com.example.usermanagement.passwordreset.PasswordResetController;
+import com.example.usermanagement.passwordreset.PasswordResetMailer;
+import com.example.usermanagement.passwordreset.PasswordResetService;
 import com.example.usermanagement.user.User;
 import com.example.usermanagement.user.UserAccountDirectory;
 import com.example.usermanagement.user.UserRepository;
@@ -32,6 +37,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -49,9 +55,11 @@ import org.springframework.test.web.servlet.MockMvc;
  * both portals.
  */
 @ExtendWith(OutputCaptureExtension.class)
-@WebMvcTest(controllers = {AdminAuthController.class, UserAuthController.class}, properties = {
+@WebMvcTest(controllers = {AdminAuthController.class, UserAuthController.class, PasswordResetController.class},
+        properties = {
         "auth.jwt.secret=" + TestJwt.SECRET, "logging.level.root=DEBUG"})
-@Import({WebTestConfig.class, AuthService.class, AdminAccountDirectory.class, UserAccountDirectory.class})
+@Import({WebTestConfig.class, AuthService.class, AdminAccountDirectory.class, UserAccountDirectory.class,
+        PasswordResetService.class})
 class LogHygieneTest {
 
     private static final String PASSWORD = "Sup3r-Secret-Pa55";
@@ -74,6 +82,13 @@ class LogHygieneTest {
 
     @MockitoBean
     LoginAttemptService attempts;
+
+    @MockitoBean
+    ForgotPasswordLimiter limiter;
+
+    /** Captures the token that would be mailed; the real mailer would put it in a link. */
+    @MockitoBean
+    PasswordResetMailer mailer;
 
     @Test
     void mainSourcesUseSlf4jOnly() throws IOException {
@@ -147,6 +162,41 @@ class LogHygieneTest {
                 .doesNotContain(session.refreshToken())
                 .doesNotContain(renewed.accessToken())
                 .doesNotContain(renewed.refreshToken());
+    }
+
+    /** Request + reset: neither the token, the link fragment nor the passwords reach the log. */
+    @Test
+    void passwordResetFlowLogsNoSecrets(CapturedOutput output) throws Exception {
+        String oldHash = encoder.encode(PASSWORD);
+        User alice = user(7L, "alice", oldHash, UserStatus.ACTIVE);
+        set(alice, "email", "alice@example.com");
+        when(users.findByNormalizedEmail("alice@example.com")).thenReturn(Optional.of(alice));
+        when(users.findByIdForUpdate(7L)).thenReturn(Optional.of(alice));
+        when(limiter.tryAcquireEmail("alice@example.com")).thenReturn(true);
+
+        mvc.perform(post("/portal/forgot-password").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"alice@example.com\"}"))
+                .andExpect(status().isAccepted());
+        ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
+        verify(mailer).sendResetLink(eq("alice@example.com"), token.capture());
+
+        String newPassword = "Brand-New-Pa55";
+        mvc.perform(post("/portal/reset-password").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + token.getValue() + "\",\"newPassword\":\""
+                                + newPassword + "\"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/portal/reset-password").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + token.getValue() + "\",\"newPassword\":\""
+                                + newPassword + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(output.getAll())
+                .doesNotContain(token.getValue())
+                .doesNotContain("reset-password#")
+                .doesNotContain(PASSWORD)
+                .doesNotContain(newPassword)
+                .doesNotContain(oldHash)
+                .doesNotContain(alice.getPassword());
     }
 
     /** Plain reflection: ReflectionTestUtils logs the values it sets at DEBUG, which would put the hash in the log. */

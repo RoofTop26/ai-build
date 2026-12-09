@@ -3,11 +3,13 @@ package com.example.usermanagement.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.example.usermanagement.mail.MailSender;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -34,7 +36,8 @@ import org.testcontainers.mysql.MySQLContainer;
 @SpringBootTest(properties = {
         "auth.jwt.secret=integration-test-secret-longer-than-32-bytes",
         "auth.bootstrap.username=itadmin",
-        "auth.bootstrap.password=It-Pass-123"})
+        "auth.bootstrap.password=It-Pass-123",
+        "password-reset.ip-max-requests=100000"})
 class TimingParityIT {
 
     private static final int WARMUP = 5;
@@ -47,6 +50,9 @@ class TimingParityIT {
     @Container
     @ServiceConnection(name = "redis")
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+    @MockitoBean
+    MailSender mailSender;
 
     @Autowired
     MockMvc mvc;
@@ -114,6 +120,46 @@ class TimingParityIT {
                 .as("median wrong-password %d ms, inactive %d ms, unknown %d ms",
                         a / 1_000_000, b / 1_000_000, c / 1_000_000)
                 .isLessThan(50_000_000L);
+    }
+
+    /** 003 SC: forgot-password answers a registered and an unregistered email in about the same time. */
+    @Test
+    void forgotPasswordForKnownAndUnknownEmailTakeSimilarTime() throws Exception {
+        int warmup = 5;
+        int samples = 30;
+        jdbc.update("DELETE FROM users");
+        // A fresh email per request keeps the per-email cooldown out of the measurement.
+        for (int i = 0; i < warmup + samples; i++) {
+            jdbc.update("INSERT INTO users (created_at, updated_at, username, password, name, status, email, "
+                    + "email_verified) VALUES (NOW(6), NOW(6), ?, 'x', 'Known', 'ACTIVE', ?, 1)",
+                    "known" + i, "known" + i + "@example.com");
+        }
+        for (int i = 0; i < warmup; i++) {
+            forgot("known" + i + "@example.com");
+            forgot("warm-unknown" + i + "@example.com");
+        }
+        List<Long> known = new ArrayList<>();
+        List<Long> unknown = new ArrayList<>();
+        for (int i = warmup; i < warmup + samples; i++) {
+            known.add(forgot("known" + i + "@example.com"));
+            unknown.add(forgot("unknown" + i + "@example.com"));
+        }
+
+        long a = median(known);
+        long b = median(unknown);
+        assertThat(Math.abs(a - b))
+                .as("median known %d ms vs unknown %d ms", a / 1_000_000, b / 1_000_000)
+                .isLessThan(50_000_000L);
+    }
+
+    private long forgot(String email) throws Exception {
+        long start = System.nanoTime();
+        int status = mvc.perform(post("/portal/forgot-password").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\"}"))
+                .andReturn().getResponse().getStatus();
+        long elapsed = System.nanoTime() - start;
+        assertThat(status).isEqualTo(202);
+        return elapsed;
     }
 
     private long attempt(String username) throws Exception {

@@ -14,6 +14,8 @@ import com.example.usermanagement.auth.AdminAuthController;
 import com.example.usermanagement.auth.AuthService;
 import com.example.usermanagement.auth.TokenService;
 import com.example.usermanagement.auth.UserAuthController;
+import com.example.usermanagement.passwordreset.PasswordResetController;
+import com.example.usermanagement.passwordreset.PasswordResetService;
 import com.example.usermanagement.support.TestJwt;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -26,7 +28,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** T032 (001) / T031 (002): who may reach /admin/** and /portal/**. */
-@WebMvcTest(controllers = {AdminAuthController.class, UserAuthController.class}, properties = {
+@WebMvcTest(controllers = {AdminAuthController.class, UserAuthController.class, PasswordResetController.class},
+        properties = {
         "auth.jwt.secret=" + TestJwt.SECRET,
         "auth.cors.allowed-origins=http://localhost:5173,http://localhost:5174"})
 @Import(WebTestConfig.class)
@@ -40,6 +43,9 @@ class SecurityRulesTest {
 
     @MockitoBean
     AuthService authService;
+
+    @MockitoBean
+    PasswordResetService passwordResetService;
 
     private String adminToken() {
         when(authService.currentAccount(AccountRealm.ADMIN, 1L))
@@ -157,6 +163,25 @@ class SecurityRulesTest {
     void portalLoginIsPublic() throws Exception {
         mvc.perform(post("/portal/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    // ---- forgot / reset password: public, and a reset token is never a session ----
+
+    @Test
+    void forgotAndResetPasswordAreReachableWithoutAToken() throws Exception {
+        mvc.perform(post("/portal/forgot-password").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"alice@example.com\"}"))
+                .andExpect(status().isAccepted());
+        mvc.perform(post("/portal/reset-password").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"t.o.k\",\"newPassword\":\"New-Pass-1\"}"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void resetTokenUsedAsBearerOnThePortalIs401() throws Exception {
+        String reset = tokens.issueReset(1L, "fingerprint").value();
+        mvc.perform(get("/portal/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + reset))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

@@ -5,6 +5,8 @@ import com.example.usermanagement.auth.AccountLockedException;
 import com.example.usermanagement.auth.InvalidCredentialsException;
 import com.example.usermanagement.auth.InvalidTokenException;
 import com.example.usermanagement.auth.ServiceUnavailableException;
+import com.example.usermanagement.passwordreset.InvalidResetTokenException;
+import com.example.usermanagement.passwordreset.TooManyRequestsException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -27,6 +29,7 @@ public class GlobalExceptionHandler {
     static final String METHOD_NOT_ALLOWED = "Phương thức không được hỗ trợ";
     static final String UNSUPPORTED_MEDIA = "Định dạng dữ liệu không được hỗ trợ";
     static final String UNAUTHENTICATED = "Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn";
+    static final String INVALID_RESET_LINK = "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn";
     static final String INTERNAL = "Lỗi hệ thống, vui lòng thử lại sau";
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
@@ -58,6 +61,20 @@ public class GlobalExceptionHandler {
     ResponseEntity<ErrorResponse> unavailable(ServiceUnavailableException e) {
         log.warn("Auth dependency unavailable, failing closed");
         return body(HttpStatus.SERVICE_UNAVAILABLE, ServiceUnavailableException.MESSAGE);
+    }
+
+    @ExceptionHandler(InvalidResetTokenException.class)
+    ResponseEntity<ErrorResponse> invalidResetLink(InvalidResetTokenException e) {
+        return body(HttpStatus.BAD_REQUEST, INVALID_RESET_LINK);
+    }
+
+    /** Per-IP forgot-password limit; Retry-After is whole seconds, rounded up, at least 1. */
+    @ExceptionHandler(TooManyRequestsException.class)
+    ResponseEntity<ErrorResponse> tooManyRequests(TooManyRequestsException e) {
+        long seconds = Math.max(1, Math.ceilDiv(e.retryAfter().toMillis(), 1000L));
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds))
+                .body(new ErrorResponse(e.getMessage()));
     }
 
     @ExceptionHandler(InvalidTokenException.class)
