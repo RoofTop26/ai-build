@@ -121,8 +121,9 @@ class PasswordResetControllerTest {
     void shortAndOverlongPasswordsReturn400() throws Exception {
         reset("a.token.value", "12345").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Dữ liệu không hợp lệ"));
+        // 73 bytes: 24 three-byte characters plus one ASCII character
+        reset("a.token.value", "ậ".repeat(24) + "a").andExpect(status().isBadRequest());
         // 73 bytes: 36 two-byte characters plus one ASCII character
-        reset("a.token.value", "ậ".repeat(24) + "a".repeat(1)).andExpect(status().isBadRequest());
         reset("a.token.value", "é".repeat(36) + "a").andExpect(status().isBadRequest());
         reset("a.token.value", "é".repeat(36)).andExpect(status().isNoContent());
         verify(service, never()).resetPassword(any(), eq("12345"), any());
