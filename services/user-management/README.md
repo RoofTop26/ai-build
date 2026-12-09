@@ -65,6 +65,37 @@ the same database.
 Refresh tokens now carry a `role` claim, and tokens without one are refused. After this release is deployed,
 **every admin has to sign in once more**; nothing else changes for them.
 
+## Forgot / reset password (user portal)
+
+Flow: `/forgot-password` -> mail with `<PORTAL_URL>/reset-password#token=...` -> `/reset-password` -> `/login?reset=1`.
+
+| Endpoint | Result |
+|---|---|
+| `POST /portal/forgot-password` `{email}` | Always `202` with a neutral body (unknown email, per-email limit and mail failure look the same); `429` + `Retry-After` when the per-IP limit is hit |
+| `POST /portal/reset-password` `{token, newPassword}` | `204`; `400` for an invalid/expired/used token or an invalid password |
+
+- Rate limits (Redis): 10 requests per IP per hour (`429`), and one mail per email per 60 s (silent; fails closed
+  if Redis is down).
+- The token is a signed JWT (`typ=reset`) valid for 15 min. It carries a fingerprint of the current password hash, so
+  it is single-use and dies on any password change. Several requested links stay valid until one is used.
+- A successful reset sets `users.email_verified = true` (activating an `INACTIVE` user who never confirmed their
+  email), and revokes every portal session of that user.
+- Mail goes through Mailgun (`MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `PORTAL_URL`; see Configuration). No mail is sent
+  from tests.
+
+## Manual checks
+
+Real-Mailgun check of password reset. Needs credentials, so it is run by a person, not in CI.
+
+1. Put real `MAILGUN_API_KEY`, `MAILGUN_DOMAIN` and `PORTAL_URL` in `.env`, and start Redis, MySQL and the service
+   (plus the user portal on `PORTAL_URL`).
+2. Pick a test user whose email you own and request a reset at `/forgot-password`.
+3. The mail arrives, and its link opens `/reset-password`.
+4. Set a new password: the page goes to `/login?reset=1`, and the new password signs in.
+5. The old password no longer signs in, and sessions opened before the reset are cut off.
+
+Result: `Pending`
+
 ## Run
 
 ```bash

@@ -4,6 +4,7 @@ import { authResponse, installFetchMock, json } from '../support/fetchMock'
 import { mountPage } from '../support/mountPage'
 import LoginPage from '@/pages/login.vue'
 import { useAuthStore } from '@/stores/auth'
+import { RESET_MESSAGES } from '@/utils/passwordReset'
 
 let mock: ReturnType<typeof installFetchMock>
 
@@ -134,6 +135,28 @@ describe('login page', () => {
     expect(wrapper.text()).toContain('Phiên đăng nhập đã kết thúc, vui lòng đăng nhập lại')
   })
 
+  it('links to the forgot-password page', async () => {
+    const { wrapper } = await mountPage(LoginPage)
+    const link = wrapper.findAll('a').find(a => a.text() === 'Quên mật khẩu?')
+
+    expect(link).toBeDefined()
+    expect(link!.attributes('href')).toBe('/forgot-password')
+  })
+
+  it('shows a success notice after ?reset=1', async () => {
+    const { wrapper } = await mountPage(LoginPage, '/login?reset=1')
+    const alert = wrapper.find('.v-alert')
+
+    expect(alert.text()).toContain(RESET_MESSAGES.success)
+    expect(alert.classes().join(' ')).toContain('text-success')
+  })
+
+  it('shows no success notice without ?reset=1', async () => {
+    const { wrapper } = await mountPage(LoginPage)
+
+    expect(wrapper.text()).not.toContain(RESET_MESSAGES.success)
+  })
+
   it('shows the account-not-activated message for an inactive account', async () => {
     mock.setHandler(() => json(403, { error: 'Tài khoản chưa được kích hoạt' }))
 
@@ -146,12 +169,12 @@ describe('login page', () => {
     expect(router.currentRoute.value.path).toBe('/login')
   })
 
-  it('has no remember-me, social login, sign-up or forgot-password elements', async () => {
+  it('has no remember-me, social login or sign-up elements', async () => {
     const { wrapper } = await mountPage(LoginPage)
 
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
     expect(wrapper.findAll('a').filter(a => a.attributes('href')?.includes('register')).length).toBe(0)
-    expect(wrapper.text()).not.toMatch(/Ghi nhớ|Quên mật khẩu|Tạo tài khoản|Đăng ký|Google|Facebook|Twitter|GitHub/)
+    expect(wrapper.text()).not.toMatch(/Ghi nhớ|Tạo tài khoản|Đăng ký|Google|Facebook|Twitter|GitHub/)
     expect(wrapper.find('input[name="email"]').exists()).toBe(false)
   })
 })

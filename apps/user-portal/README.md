@@ -34,6 +34,20 @@ to the API, so with an empty `VITE_API_BASE_URL` every call is same-origin and n
 - **Sign-out:** "Đăng xuất" in the user menu ends the session on the server. Other devices and the admin portal stay
   signed in.
 
+## Forgot / reset password
+
+1. `/login` has a "Quên mật khẩu?" link to `/forgot-password`; the user enters their email and always sees the same
+   neutral message (`POST /portal/forgot-password` answers `202` whether or not the email exists).
+2. If the email is registered, Mailgun sends a link `<PORTAL_URL>/reset-password#token=...`. The token is in the URL
+   fragment, so it is never sent to a server, and the page removes it from the address bar after reading it.
+3. `/reset-password` takes the new password and calls `POST /portal/reset-password` (`204`). On success the user is
+   sent to `/login?reset=1`, which shows a success notice.
+
+The link is valid for 15 minutes and stops working once the password changes; a successful reset signs the user out
+on every device. Rate limits (server side): 10 requests per IP per hour (`429` + `Retry-After`) and one mail per
+email per 60 seconds (silent). The mail and its env vars (`MAILGUN_*`, `PORTAL_URL`) are configured in
+`services/user-management`, not here.
+
 ## Run
 
 ```bash

@@ -11,6 +11,7 @@ import { VNodeRenderer } from '@layouts/components/VNodeRenderer'
 import { themeConfig } from '@themeConfig'
 import { safeRedirect } from '@/plugins/1.router/guards'
 import { LOGIN_MESSAGES, LoginError, useAuthStore } from '@/stores/auth'
+import { RESET_MESSAGES } from '@/utils/passwordReset'
 
 definePage({
   meta: {
@@ -71,6 +72,8 @@ function startLock(seconds: number) {
 }
 
 onBeforeUnmount(stopLock)
+
+const successMessage = route.query.reset ? RESET_MESSAGES.success : null
 
 const alertMessage = computed(() => lockMessage.value ?? errorMessage.value)
 
@@ -170,6 +173,15 @@ const authThemeMask = useGenerateImageVariant(authV2MaskLight, authV2MaskDark)
         </VCardText>
         <VCardText>
           <VAlert
+            v-if="successMessage && !alertMessage"
+            type="success"
+            variant="tonal"
+            class="mb-6"
+            role="status"
+          >
+            {{ successMessage }}
+          </VAlert>
+          <VAlert
             v-if="alertMessage"
             type="error"
             variant="tonal"
@@ -210,10 +222,18 @@ const authThemeMask = useGenerateImageVariant(authV2MaskLight, authV2MaskDark)
                   @click:append-inner="isPasswordVisible = !isPasswordVisible"
                 />
 
+                <div class="d-flex align-center justify-end my-6">
+                  <RouterLink
+                    class="text-primary"
+                    to="/forgot-password"
+                  >
+                    Quên mật khẩu?
+                  </RouterLink>
+                </div>
+
                 <VBtn
                   block
                   type="submit"
-                  class="mt-6"
                   :loading="isSubmitting"
                   :disabled="isSubmitting || isLocked"
                 >
